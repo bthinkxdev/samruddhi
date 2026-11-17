@@ -1,1 +1,1 @@
-"""WhatsApp Business (Gupshup) integration — outbound template messages + webhook."""
+"""WhatsApp Business (Twilio) integration — outbound template messages + webhook."""

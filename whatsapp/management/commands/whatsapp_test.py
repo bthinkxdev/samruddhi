@@ -9,20 +9,20 @@ from whatsapp.services import send_adhoc_message
 
 
 class Command(BaseCommand):
-    help = "Send a test WhatsApp message through the Gupshup WhatsApp Business API."
+    help = "Send a test WhatsApp message through the Twilio WhatsApp Business API."
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
             "--to", required=True, help="Recipient phone (10-digit or international)."
         )
-        parser.add_argument("--template", default="", help="Gupshup template ID (UUID).")
+        parser.add_argument("--template", default="", help="Twilio Content SID (HX...).")
         parser.add_argument("--params", default="", help="Comma-separated body parameters.")
         parser.add_argument("--text", default="", help="Send free text instead of a template.")
 
     def handle(self, *args, **options) -> None:
         if not conf.is_configured():
             raise CommandError(
-                "Set GUPSHUP_API_KEY, GUPSHUP_SOURCE_NUMBER and GUPSHUP_APP_NAME in .env first."
+                "Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_NUMBER in .env first."
             )
 
         params = [p.strip() for p in options["params"].split(",") if p.strip()]

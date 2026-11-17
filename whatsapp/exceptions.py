@@ -18,7 +18,7 @@ class InvalidPhoneNumber(WhatsAppError):
 
 
 class WhatsAppAPIError(WhatsAppError):
-    """Gupshup rejected the request — permanent, do not retry."""
+    """Twilio rejected the request — permanent, do not retry."""
 
     def __init__(
         self,

@@ -989,6 +989,7 @@ class SiteSettingsForm(forms.ModelForm):
 
     field_order = [
         "site_name",
+        "legal_company_name",
         "tagline",
         "logo",
         "favicon",
@@ -1026,6 +1027,7 @@ class SiteSettingsForm(forms.ModelForm):
         model = SiteSettings
         fields = [
             "site_name",
+            "legal_company_name",
             "tagline",
             "logo",
             "favicon",

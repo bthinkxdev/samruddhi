@@ -1,4 +1,4 @@
-"""WhatsApp template management: maps store events to Gupshup template IDs."""
+"""WhatsApp template management: maps store events to Twilio Content SIDs."""
 
 from __future__ import annotations
 

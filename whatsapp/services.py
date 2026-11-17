@@ -1,5 +1,5 @@
 """
-Write operations and business rules for the WhatsApp app (Gupshup WhatsApp Business API).
+Write operations and business rules for the WhatsApp app (Twilio WhatsApp Business API).
 
 """
 
@@ -7,15 +7,13 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime
-from datetime import timezone as dt_timezone
 from typing import Any, Iterable, Optional, Sequence
 
 from django.db import transaction
 from django.utils import timezone
 
 from whatsapp import conf
-from whatsapp.client import GupshupClient, extract_message_id
+from whatsapp.client import TwilioClient, extract_message_id
 from whatsapp.exceptions import (
     InvalidPhoneNumber,
     WhatsAppAPIError,
@@ -40,9 +38,15 @@ STATUS_RANK = {
     MessageStatus.READ: 3,
 }
 
-# receipt statuses Gupshup sends in "message-event" webhooks ("enqueued" has no
-# corresponding MessageStatus and is ignored).
-RECEIPT_STATUSES = {"sent", "delivered", "read", "failed"}
+# Twilio MessageStatus values that map onto our own MessageStatus (anything
+# else — "queued", "sending", "accepted", "scheduled" — is in-flight/ignored).
+TWILIO_STATUS_MAP = {
+    "sent": MessageStatus.SENT,
+    "delivered": MessageStatus.DELIVERED,
+    "read": MessageStatus.READ,
+    "failed": MessageStatus.FAILED,
+    "undelivered": MessageStatus.FAILED,
+}
 
 # inbound replies that opt the customer out of WhatsApp order updates.
 OPT_OUT_KEYWORDS = {"STOP", "STOP ALL", "UNSUBSCRIBE", "CANCEL UPDATES"}
@@ -57,7 +61,8 @@ PARAM_MAX_LENGTH = 1000
 
 def normalize_phone(raw: str, *, country_code: Optional[str] = None) -> str:
     """
-    Normalise a stored phone number to the digits-only international format Gupshup expects.
+    Normalise a stored phone number to digits-only international format (no
+    leading "+", no "whatsapp:" prefix — that's added at send time).
 
     """
     raw = (raw or "").strip()
@@ -81,7 +86,7 @@ def normalize_phone(raw: str, *, country_code: Optional[str] = None) -> str:
 def _clean_param(value: Any) -> str:
     """
     WhatsApp rejects template parameters that are empty, contain newlines/tabs or more
-    than four consecutive spaces — this applies regardless of BSP, including Gupshup.
+    than four consecutive spaces — this applies regardless of BSP, including Twilio.
     """
     text = re.sub(r"[\r\n\t]+", " ", str(value if value is not None else "")).strip()
     text = re.sub(r" {4,}", "   ", text)
@@ -193,7 +198,7 @@ def queue_order_event(
     return message
 
 
-def _build_payload(message: WhatsAppMessage, client: GupshupClient) -> dict[str, Any]:
+def _build_payload(message: WhatsAppMessage, client: TwilioClient) -> dict[str, Any]:
     if message.message_type == "text":
         return client.build_text_payload(to=message.phone, text=message.text)
     return client.build_template_payload(
@@ -217,10 +222,10 @@ def _mark_failed(
 
 
 def deliver_message(
-    message_id: int, *, client: Optional[GupshupClient] = None
+    message_id: int, *, client: Optional[TwilioClient] = None
 ) -> Optional[WhatsAppMessage]:
     """
-    Send one QUEUED outbound message through Gupshup.
+    Send one QUEUED outbound message through Twilio.
 
     """
     retry_exc: Optional[WhatsAppRetryableError] = None
@@ -236,7 +241,7 @@ def deliver_message(
 
         message.attempts += 1
         try:
-            active_client = client or GupshupClient()
+            active_client = client or TwilioClient()
         except WhatsAppNotConfigured as exc:
             _mark_failed(message, exc, status=MessageStatus.SKIPPED)
             return message
@@ -304,7 +309,7 @@ def send_adhoc_message(
 
 def send_otp(phone: str, otp_code: str) -> WhatsAppMessage:
     """
-    Send a one-time password through the configured Gupshup OTP (copy-code) template.
+    Send a one-time password through the configured Twilio OTP Content Template.
 
     Synchronous — callers are a customer actively waiting for the code.
     """
@@ -342,38 +347,29 @@ def retry_messages(messages: Iterable[WhatsAppMessage]) -> int:
 # --------------------------------------------------------------------------- #
 
 
-def _from_timestamp_ms(value: Any) -> datetime:
-    try:
-        return datetime.fromtimestamp(int(value) / 1000, tz=dt_timezone.utc)
-    except (TypeError, ValueError):
-        return timezone.now()
-
-
-def handle_status_update(envelope: dict[str, Any]) -> Optional[WhatsAppMessage]:
-    """Apply a sent / delivered / read / failed receipt to the matching outbound message.
-
-    ``envelope`` is the full Gupshup webhook envelope: ``{"timestamp", "payload": {...}}``.
+def handle_status_update(event: dict[str, Any]) -> Optional[WhatsAppMessage]:
     """
-    event = envelope.get("payload") or {}
-    # Gupshup's correlator: ``gsId`` is our stored provider_message_id on DLR events
-    # (sent/delivered/read/async-failed); for enqueued/sync-failed events there is no
-    # ``gsId`` and ``id`` itself is the Gupshup message id.
-    provider_message_id = event.get("gsId") or event.get("id")
-    new_status = event.get("type")
-    if not provider_message_id or new_status not in RECEIPT_STATUSES:
+    Apply a sent / delivered / read / failed receipt to the matching outbound message.
+
+    ``event`` is Twilio's status-callback form fields, flattened to a plain dict
+    (``MessageSid``, ``MessageStatus``, ``ErrorCode``, ...). Twilio doesn't include
+    an event timestamp in the callback, so receipts are timestamped on arrival.
+    """
+    provider_message_id = event.get("MessageSid")
+    new_status = TWILIO_STATUS_MAP.get((event.get("MessageStatus") or "").lower())
+    if not provider_message_id or new_status is None:
         return None
 
     message = WhatsAppMessage.objects.filter(provider_message_id=provider_message_id).first()
     if message is None:
         return None
 
-    at = _from_timestamp_ms(envelope.get("timestamp"))
-    detail = event.get("payload") or {}
+    at = timezone.now()
     if new_status == MessageStatus.FAILED:
         message.status = MessageStatus.FAILED
         message.failed_at = at
-        message.error_code = str(detail.get("code") or "")[:20]
-        message.error_message = str(detail.get("reason") or "")[:2000]
+        message.error_code = str(event.get("ErrorCode") or "")[:20]
+        message.error_message = str(event.get("ErrorMessage") or "")[:2000]
     else:
         setattr(message, f"{new_status}_at", getattr(message, f"{new_status}_at") or at)
         if message.status != MessageStatus.FAILED and STATUS_RANK[new_status] > STATUS_RANK.get(
@@ -384,11 +380,13 @@ def handle_status_update(envelope: dict[str, Any]) -> Optional[WhatsAppMessage]:
     return message
 
 
-def _inbound_text(event: dict[str, Any]) -> str:
-    msg_type = event.get("type")
-    if msg_type == "text":
-        return (event.get("payload") or {}).get("text", "")
-    return f"[{msg_type}]"
+def _strip_whatsapp_prefix(value: str) -> str:
+    """``whatsapp:+971509876543`` -> ``971509876543`` — matches our own
+    digits-only storage convention (normalize_phone's output format)."""
+    value = (value or "").strip()
+    if value.startswith("whatsapp:"):
+        value = value[len("whatsapp:") :]
+    return value.lstrip("+")
 
 
 def opt_out_phone(phone: str) -> int:
@@ -409,19 +407,19 @@ def opt_out_phone(phone: str) -> int:
 
 
 def handle_inbound_message(event: dict[str, Any]) -> Optional[WhatsAppMessage]:
-    """Log a customer message (Gupshup may redeliver webhooks — deduplicated by message id)."""
-    message_id = event.get("id")
-    phone = event.get("source") or ""
+    """Log a customer message (Twilio may redeliver webhooks — deduplicated by MessageSid)."""
+    message_id = event.get("MessageSid")
+    phone = _strip_whatsapp_prefix(event.get("From") or "")
     if not message_id or not phone:
         return None
 
-    text = _inbound_text(event)
+    text = event.get("Body") or f"[{event.get('NumMedia', '0')} media attachment(s)]"
     message, created = WhatsAppMessage.objects.get_or_create(
         provider_message_id=message_id,
         defaults={
             "direction": MessageDirection.INBOUND,
             "phone": phone[:20],
-            "message_type": (event.get("type") or "")[:20],
+            "message_type": "text" if event.get("Body") else "media",
             "text": text,
             "status": MessageStatus.RECEIVED,
             "response_payload": event,
@@ -434,13 +432,19 @@ def handle_inbound_message(event: dict[str, Any]) -> Optional[WhatsAppMessage]:
 
 
 def process_webhook_payload(payload: dict[str, Any]) -> dict[str, int]:
-    """Dispatch one Gupshup webhook envelope. Returns counts (handy for logs / tests)."""
+    """
+    Dispatch one Twilio webhook POST (status callback or inbound message).
+
+    Twilio doesn't send a "type" discriminator like Gupshup did — both event
+    kinds can hit the same URL (the status callback URL is set per-send,
+    inbound messages go to the Sender's own configured webhook), so this
+    branches on the presence of ``MessageStatus`` instead.
+    """
     counts = {"statuses": 0, "messages": 0}
-    event_type = payload.get("type")
-    if event_type == "message-event":
+    if payload.get("MessageStatus"):
         if handle_status_update(payload):
             counts["statuses"] += 1
-    elif event_type == "message":
-        if handle_inbound_message(payload.get("payload") or {}):
+    elif payload.get("MessageSid"):
+        if handle_inbound_message(payload):
             counts["messages"] += 1
     return counts

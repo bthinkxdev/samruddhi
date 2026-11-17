@@ -615,7 +615,7 @@ class CheckoutEmailOptionalTests(TestCase):
 
         profile = order.customer_profile
         self.assertIsNotNone(profile)
-        self.assertEqual(profile.phone, "919876543230")
+        self.assertEqual(profile.phone, "9719876543230")
         self.assertTrue(profile.phone_verified)
         self.assertFalse(profile.notify_via_email)
         self.assertTrue(profile.user.email.endswith("@phone.samruddhi.local"))

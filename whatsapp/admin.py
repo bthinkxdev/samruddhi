@@ -10,7 +10,7 @@ from whatsapp.services import retry_messages
 
 @admin.register(WhatsAppTemplate)
 class WhatsAppTemplateAdmin(admin.ModelAdmin):
-    """Map store events to Gupshup-approved templates."""
+    """Map store events to Twilio-approved WhatsApp Content Templates."""
 
     list_display = (
         "event",

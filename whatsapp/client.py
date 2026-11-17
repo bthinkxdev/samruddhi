@@ -1,5 +1,5 @@
 """
-Thin HTTP client for the Gupshup WhatsApp Business API (``/wa/api/v1/...``).
+Thin wrapper around the official Twilio SDK for WhatsApp messaging.
 
 """
 
@@ -9,7 +9,9 @@ import json
 import logging
 from typing import Any, Optional, Sequence
 
-import requests
+from twilio.base.exceptions import TwilioException, TwilioRestException
+from twilio.http.http_client import TwilioHttpClient
+from twilio.rest import Client
 
 from whatsapp import conf
 from whatsapp.exceptions import WhatsAppAPIError, WhatsAppNotConfigured, WhatsAppRetryableError
@@ -17,35 +19,48 @@ from whatsapp.exceptions import WhatsAppAPIError, WhatsAppNotConfigured, WhatsAp
 logger = logging.getLogger(__name__)
 
 
-class GupshupClient:
-    """Sends messages through one Gupshup WhatsApp source number."""
+def _as_whatsapp(number: str) -> str:
+    """
+    Format a number as Twilio's required ``whatsapp:+<E.164>``.
+
+    Our own stored numbers (``WhatsAppMessage.phone``, via normalize_phone)
+    are digits-only with no leading "+" — add it back here, at the one place
+    that actually talks to Twilio, rather than carrying "+" through storage.
+    """
+    number = (number or "").strip()
+    if number.startswith("whatsapp:"):
+        return number
+    number = number.lstrip("+")
+    return f"whatsapp:+{number}"
+
+
+class TwilioClient:
+    """Sends WhatsApp messages through one Twilio WhatsApp-enabled number."""
 
     def __init__(
         self,
         *,
-        api_key: Optional[str] = None,
-        source: Optional[str] = None,
-        app_name: Optional[str] = None,
+        account_sid: Optional[str] = None,
+        auth_token: Optional[str] = None,
+        whatsapp_number: Optional[str] = None,
         timeout: Optional[int] = None,
-        session: Optional[requests.Session] = None,
+        client: Optional[Client] = None,
     ) -> None:
-        self.api_key = api_key if api_key is not None else conf.api_key()
-        self.source = source if source is not None else conf.source_number()
-        self.app_name = app_name if app_name is not None else conf.app_name()
+        self.account_sid = account_sid if account_sid is not None else conf.account_sid()
+        self.auth_token = auth_token if auth_token is not None else conf.auth_token()
+        self.whatsapp_number = (
+            whatsapp_number if whatsapp_number is not None else conf.whatsapp_number()
+        )
         self.timeout = timeout or conf.request_timeout()
-        self.session = session or requests.Session()
-        if not (self.api_key and self.source and self.app_name):
+        if not (self.account_sid and self.auth_token and self.whatsapp_number):
             raise WhatsAppNotConfigured(
-                "GUPSHUP_API_KEY, GUPSHUP_SOURCE_NUMBER and GUPSHUP_APP_NAME must be set."
+                "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_NUMBER must be set."
             )
-
-    @property
-    def template_url(self) -> str:
-        return f"{conf.API_BASE_URL}/wa/api/v1/template/msg"
-
-    @property
-    def msg_url(self) -> str:
-        return f"{conf.API_BASE_URL}/wa/api/v1/msg"
+        self._client = client or Client(
+            self.account_sid,
+            self.auth_token,
+            http_client=TwilioHttpClient(timeout=self.timeout),
+        )
 
     # ------------------------------------------------------------------ #
     # Payload builders (also used to store request_payload in logs)
@@ -59,26 +74,25 @@ class GupshupClient:
         body_params: Sequence[str] = (),
         button_url_param: Optional[str] = None,
     ) -> dict[str, Any]:
-        # Gupshup fills every template placeholder — body variables and a dynamic
-        # URL-button suffix alike — from one ordered params list.
+        # Twilio fills every Content Template placeholder — body variables and a
+        # dynamic URL-button suffix alike — from one {"1": ..., "2": ...} map,
+        # numbered in the same order the admin configured them in.
         params = [str(p) for p in body_params]
         if button_url_param:
             params = [*params, str(button_url_param)]
+        content_variables = {str(i + 1): value for i, value in enumerate(params)}
         return {
-            "channel": "whatsapp",
-            "source": self.source,
-            "destination": to,
-            "src.name": self.app_name,
-            "template": json.dumps({"id": template_id, "params": params}),
+            "from_": _as_whatsapp(self.whatsapp_number),
+            "to": _as_whatsapp(to),
+            "content_sid": template_id,
+            "content_variables": json.dumps(content_variables),
         }
 
     def build_text_payload(self, *, to: str, text: str) -> dict[str, Any]:
         return {
-            "channel": "whatsapp",
-            "source": self.source,
-            "destination": to,
-            "src.name": self.app_name,
-            "message": json.dumps({"type": "text", "text": text}),
+            "from_": _as_whatsapp(self.whatsapp_number),
+            "to": _as_whatsapp(to),
+            "body": text,
         }
 
     # ------------------------------------------------------------------ #
@@ -86,44 +100,22 @@ class GupshupClient:
     # ------------------------------------------------------------------ #
 
     def send_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """POST a prepared form payload. Returns Gupshup's JSON (contains ``messageId``)."""
-        url = self.template_url if "template" in payload else self.msg_url
-        headers = {
-            "apikey": self.api_key,
-            "Content-Type": "application/x-www-form-urlencoded",
-        }
+        """Send a prepared payload via the Twilio Messages API. Returns a dict with ``sid``."""
         try:
-            response = self.session.post(url, data=payload, headers=headers, timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise WhatsAppRetryableError(f"Network error calling Gupshup API: {exc}") from exc
+            message = self._client.messages.create(**payload)
+        except TwilioRestException as exc:
+            exc_class = (
+                WhatsAppRetryableError
+                if exc.status == 429 or exc.status >= 500
+                else WhatsAppAPIError
+            )
+            logger.warning("Twilio API error status=%s code=%s message=%s", exc.status, exc.code, exc.msg)
+            raise exc_class(exc.msg, code=exc.code, status_code=exc.status, payload={"uri": exc.uri}) from exc
+        except TwilioException as exc:
+            # network/connection-level failure — no HTTP status to inspect, always retryable.
+            raise WhatsAppRetryableError(f"Network error calling Twilio API: {exc}") from exc
 
-        try:
-            data = response.json()
-        except ValueError:
-            data = {"raw": response.text[:1000]}
-
-        if (
-            response.status_code < 300
-            and isinstance(data, dict)
-            and data.get("status") == "submitted"
-        ):
-            return data
-
-        message = (
-            data.get("message") if isinstance(data, dict) else None
-        ) or f"HTTP {response.status_code}"
-
-        exc_class = (
-            WhatsAppRetryableError
-            if response.status_code == 429 or response.status_code >= 500
-            else WhatsAppAPIError
-        )
-        logger.warning(
-            "Gupshup API error status=%s message=%s",
-            response.status_code,
-            message,
-        )
-        raise exc_class(message, code=None, status_code=response.status_code, payload=data)
+        return {"sid": message.sid, "status": message.status}
 
     def send_template(self, **kwargs: Any) -> dict[str, Any]:
         return self.send_payload(self.build_template_payload(**kwargs))
@@ -133,5 +125,5 @@ class GupshupClient:
 
 
 def extract_message_id(response_data: dict[str, Any]) -> str:
-    """Gupshup's message id (used to correlate later webhook events)."""
-    return response_data.get("messageId") or ""
+    """Twilio's message SID (used to correlate later webhook events)."""
+    return response_data.get("sid") or ""

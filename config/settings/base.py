@@ -273,12 +273,12 @@ META_TEST_EVENT_CODE = env("META_TEST_EVENT_CODE", default="").strip()
 META_API_VERSION = env("META_API_VERSION", default="v21.0")
 
 
-#whatsapp (Gupshup WhatsApp Business API) — see whatsapp/.
+#whatsapp (Twilio WhatsApp Business API) — see whatsapp/.
 #WHATSAPP_ENABLED is the master switch for automatic order messages (off by default).
 WHATSAPP_ENABLED = env.bool("WHATSAPP_ENABLED", default=False)
-GUPSHUP_API_KEY = env("GUPSHUP_API_KEY", default="").strip()
-GUPSHUP_SOURCE_NUMBER = env("GUPSHUP_SOURCE_NUMBER", default="").strip()
-GUPSHUP_APP_NAME = env("GUPSHUP_APP_NAME", default="").strip()
-GUPSHUP_WEBHOOK_SECRET = env("GUPSHUP_WEBHOOK_SECRET", default="").strip()
-WHATSAPP_DEFAULT_COUNTRY_CODE = env("WHATSAPP_DEFAULT_COUNTRY_CODE", default="91")
+TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID", default="").strip()
+TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN", default="").strip()
+#E.164, no "whatsapp:" prefix (e.g. "+971500000000") — the client adds the prefix at send time.
+TWILIO_WHATSAPP_NUMBER = env("TWILIO_WHATSAPP_NUMBER", default="").strip()
+WHATSAPP_DEFAULT_COUNTRY_CODE = env("WHATSAPP_DEFAULT_COUNTRY_CODE", default="971")
 WHATSAPP_REQUEST_TIMEOUT = env.int("WHATSAPP_REQUEST_TIMEOUT", default=10)

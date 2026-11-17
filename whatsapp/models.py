@@ -38,7 +38,7 @@ def variable_choices() -> list[tuple[str, str]]:
 
 class WhatsAppTemplate(TimeStampedModel):
     """
-    Maps a store event to a Gupshup-approved WhatsApp message template.
+    Maps a store event to a Twilio-approved WhatsApp Content Template.
 
     """
 
@@ -51,8 +51,8 @@ class WhatsAppTemplate(TimeStampedModel):
     )
     template_id = models.CharField(
         max_length=512,
-        verbose_name="Gupshup template ID",
-        help_text="Template UUID exactly as approved in the Gupshup dashboard.",
+        verbose_name="Twilio Content SID",
+        help_text="Content SID (starts with HX...) exactly as approved in the Twilio Console.",
     )
     body_variables = models.JSONField(
         default=list,
@@ -151,8 +151,8 @@ class WhatsAppMessage(TimeStampedModel):
         unique=True,
         null=True,
         blank=True,
-        verbose_name="Gupshup message id",
-        help_text="Gupshup's messageId, returned on submit and used to correlate webhook events.",
+        verbose_name="Twilio message SID",
+        help_text="Twilio's MessageSid, returned on submit and used to correlate webhook events.",
     )
     idempotency_key = models.CharField(
         max_length=120,

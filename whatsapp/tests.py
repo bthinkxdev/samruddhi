@@ -1,4 +1,4 @@
-"""Tests for the WhatsApp integration — the Gupshup API is always mocked."""
+"""Tests for the WhatsApp integration — the Twilio API is always mocked."""
 
 from __future__ import annotations
 
@@ -7,13 +7,15 @@ from unittest.mock import MagicMock, patch
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from twilio.base.exceptions import TwilioRestException
+from twilio.request_validator import RequestValidator
 
 from accounts.services import register_customer_email
 from cart.models import Cart, CartItem
 from catalog.models import Collection, Product
 from checkout.services import create_checkout_session, place_order
 from core.models import Currency
-from whatsapp.client import GupshupClient
+from whatsapp.client import TwilioClient
 from whatsapp.exceptions import InvalidPhoneNumber, WhatsAppAPIError, WhatsAppRetryableError
 from whatsapp.models import MessageDirection, MessageStatus, WhatsAppMessage, WhatsAppTemplate
 from whatsapp.services import (
@@ -23,28 +25,31 @@ from whatsapp.services import (
     queue_order_event,
 )
 
+AUTH_TOKEN = "test-auth-token"
 WA_SETTINGS = dict(
     WHATSAPP_ENABLED=True,
-    GUPSHUP_API_KEY="test-key",
-    GUPSHUP_SOURCE_NUMBER="917834811114",
-    GUPSHUP_APP_NAME="SammruddhiApp",
-    GUPSHUP_WEBHOOK_SECRET="webhook-secret",
+    TWILIO_ACCOUNT_SID="ACtest000000000000000000000000000",
+    TWILIO_AUTH_TOKEN=AUTH_TOKEN,
+    TWILIO_WHATSAPP_NUMBER="+971500000001",
 )
-
-
-def _response(status_code: int, data: dict) -> MagicMock:
-    resp = MagicMock(status_code=status_code)
-    resp.json.return_value = data
-    return resp
 
 
 class PhoneNormalisationTests(TestCase):
     def test_formats(self) -> None:
-        self.assertEqual(normalize_phone("98765 43210"), "919876543210")
-        self.assertEqual(normalize_phone("+91-98765-43210"), "919876543210")
-        self.assertEqual(normalize_phone("098765 43210"), "919876543210")
-        self.assertEqual(normalize_phone("919876543210"), "919876543210")
+        self.assertEqual(normalize_phone("+971-50-987-6543"), "971509876543")
+        self.assertEqual(normalize_phone("971509876543"), "971509876543")
         self.assertEqual(normalize_phone("0044 7700 900123"), "447700900123")
+
+    def test_ten_digit_local_number_gets_default_country_code(self) -> None:
+        # normalize_phone's auto-prepend branches assume a 10-digit local
+        # number (or 11 with a leading 0) — inherited from this codebase's
+        # prior India-focused tenant. A real UAE mobile number is 9 digits
+        # locally (e.g. "50 987 6543"), which this does NOT currently
+        # recognise — flagged separately, not fixed here (out of scope for
+        # the Twilio swap). This test documents the one local-number shape
+        # that does resolve correctly today.
+        self.assertEqual(normalize_phone("5098765432"), "9715098765432")
+        self.assertEqual(normalize_phone("05098765432"), "9715098765432")
 
     def test_invalid(self) -> None:
         for bad in ("", "12345", "abc"):
@@ -53,66 +58,76 @@ class PhoneNormalisationTests(TestCase):
 
 
 class ClientTests(TestCase):
-    def _client(self, response: MagicMock) -> GupshupClient:
-        session = MagicMock()
-        session.post.return_value = response
-        return GupshupClient(
-            api_key="k", source="917834811114", app_name="SammruddhiApp", session=session
+    def _client(self, *, create=None, side_effect=None) -> TwilioClient:
+        rest_client = MagicMock()
+        if side_effect is not None:
+            rest_client.messages.create.side_effect = side_effect
+        else:
+            rest_client.messages.create.return_value = create
+        return TwilioClient(
+            account_sid="ACtest",
+            auth_token="tok",
+            whatsapp_number="+971500000001",
+            client=rest_client,
         )
 
     def test_template_payload(self) -> None:
-        client = self._client(_response(200, {"status": "submitted", "messageId": "x"}))
+        client = self._client()
         payload = client.build_template_payload(
-            to="919876543210",
-            template_id="c6aecef6-bcb0-4fb1-8100-28c094e3bc6b",
+            to="971509876543",
+            template_id="HXc6aecef6bcb04fb1810028c094e3bc6b",
             body_params=["Argue", "SAM-1"],
             button_url_param="AWB1",
         )
-        self.assertEqual(payload["source"], "917834811114")
-        self.assertEqual(payload["destination"], "919876543210")
-        self.assertEqual(payload["src.name"], "SammruddhiApp")
-        template = json.loads(payload["template"])
-        self.assertEqual(template["id"], "c6aecef6-bcb0-4fb1-8100-28c094e3bc6b")
-        self.assertEqual(template["params"], ["Argue", "SAM-1", "AWB1"])
+        self.assertEqual(payload["from_"], "whatsapp:+971500000001")
+        self.assertEqual(payload["to"], "whatsapp:+971509876543")
+        self.assertEqual(payload["content_sid"], "HXc6aecef6bcb04fb1810028c094e3bc6b")
+        self.assertEqual(json.loads(payload["content_variables"]), {"1": "Argue", "2": "SAM-1", "3": "AWB1"})
 
-    def test_text_payload_uses_msg_endpoint(self) -> None:
-        client = self._client(_response(200, {"status": "submitted", "messageId": "y"}))
-        payload = client.build_text_payload(to="919876543210", text="hi")
-        self.assertNotIn("template", payload)
-        self.assertEqual(json.loads(payload["message"]), {"type": "text", "text": "hi"})
+    def test_text_payload_has_no_content_sid(self) -> None:
+        client = self._client()
+        payload = client.build_text_payload(to="971509876543", text="hi")
+        self.assertNotIn("content_sid", payload)
+        self.assertEqual(payload["body"], "hi")
 
-    def test_success_returns_json(self) -> None:
-        client = self._client(_response(200, {"status": "submitted", "messageId": "gs-1"}))
-        self.assertEqual(client.send_text(to="919876543210", text="hi")["messageId"], "gs-1")
+    def test_success_returns_sid(self) -> None:
+        client = self._client(create=MagicMock(sid="SMtest1", status="queued"))
+        self.assertEqual(client.send_text(to="971509876543", text="hi")["sid"], "SMtest1")
 
     def test_permanent_error(self) -> None:
-        client = self._client(_response(400, {"status": "error", "message": "Invalid Destination"}))
+        client = self._client(
+            side_effect=TwilioRestException(status=400, uri="/Messages", msg="Invalid Destination", code=21211)
+        )
         with self.assertRaises(WhatsAppAPIError) as ctx:
-            client.send_text(to="919876543210", text="hi")
+            client.send_text(to="971509876543", text="hi")
         self.assertNotIsInstance(ctx.exception, WhatsAppRetryableError)
         self.assertEqual(str(ctx.exception), "Invalid Destination")
 
     def test_rate_limit_is_retryable(self) -> None:
-        client = self._client(_response(429, {"status": "error", "message": "Too many requests"}))
+        client = self._client(
+            side_effect=TwilioRestException(status=429, uri="/Messages", msg="Too many requests")
+        )
         with self.assertRaises(WhatsAppRetryableError):
-            client.send_text(to="919876543210", text="hi")
+            client.send_text(to="971509876543", text="hi")
 
     def test_server_error_is_retryable(self) -> None:
-        client = self._client(_response(500, {"status": "error", "message": "Internal"}))
+        client = self._client(
+            side_effect=TwilioRestException(status=500, uri="/Messages", msg="Internal")
+        )
         with self.assertRaises(WhatsAppRetryableError):
-            client.send_text(to="919876543210", text="hi")
+            client.send_text(to="971509876543", text="hi")
 
 
 class OrderFixtureMixin:
     def make_order(self):
         currency, _ = Currency.objects.get_or_create(
-            code="INR",
-            defaults={"symbol": "₹", "exchange_rate_to_base": "1.00000000", "is_default": True},
+            code="AED",
+            defaults={"symbol": "AED", "exchange_rate_to_base": "1.00000000", "is_default": True},
         )
         self.profile = register_customer_email(
             email="wa-test@example.com", password="testpass12345", name="Argue Test"
         )
-        self.profile.phone = "98765 43210"
+        self.profile.phone = "971509876543"
         self.profile.notify_via_whatsapp = True
         self.profile.save()
         collection = Collection.objects.create(name="WA Collection", slug="wa-collection")
@@ -145,7 +160,7 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
         self.order = self.make_order()
         WhatsAppTemplate.objects.create(
             event="confirmed",
-            template_id="c6aecef6-bcb0-4fb1-8100-28c094e3bc6b",
+            template_id="HXc6aecef6bcb04fb1810028c094e3bc6b",
             body_variables=["customer_name", "order_number", "order_items"],
         )
 
@@ -165,7 +180,7 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
         self.assertEqual(message.pk, again.pk)
         self.assertEqual(WhatsAppMessage.objects.count(), 1)
         mock_delay.assert_called_once_with(message_id=message.pk)
-        self.assertEqual(message.phone, "919876543210")
+        self.assertEqual(message.phone, "971509876543")
         self.assertEqual(message.body_params[0], "Argue")
         self.assertEqual(message.body_params[1], self.order.order_number)
         self.assertEqual(message.body_params[2], "Test Yarn")
@@ -177,12 +192,12 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
     def test_deliver_success(self) -> None:
         message = self._queued()
         client = MagicMock()
-        client.build_template_payload.return_value = {"template": "{}"}
-        client.send_payload.return_value = {"status": "submitted", "messageId": "gs-ABC"}
+        client.build_template_payload.return_value = {"content_sid": "HX..."}
+        client.send_payload.return_value = {"sid": "SM-ABC", "status": "queued"}
         deliver_message(message.pk, client=client)
         message.refresh_from_db()
         self.assertEqual(message.status, MessageStatus.SENT)
-        self.assertEqual(message.provider_message_id, "gs-ABC")
+        self.assertEqual(message.provider_message_id, "SM-ABC")
         self.assertEqual(message.attempts, 1)
         # A second run (duplicate task) must not resend.
         deliver_message(message.pk, client=client)
@@ -191,7 +206,7 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
     def test_deliver_permanent_failure(self) -> None:
         message = self._queued()
         client = MagicMock()
-        client.build_template_payload.return_value = {"template": "{}"}
+        client.build_template_payload.return_value = {"content_sid": "HX..."}
         client.send_payload.side_effect = WhatsAppAPIError("Invalid Destination", status_code=400)
         deliver_message(message.pk, client=client)
         message.refresh_from_db()
@@ -201,7 +216,7 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
     def test_deliver_retryable_keeps_queued(self) -> None:
         message = self._queued()
         client = MagicMock()
-        client.build_template_payload.return_value = {"template": "{}"}
+        client.build_template_payload.return_value = {"content_sid": "HX..."}
         client.send_payload.side_effect = WhatsAppRetryableError("timeout")
         with self.assertRaises(WhatsAppRetryableError):
             deliver_message(message.pk, client=client)
@@ -223,71 +238,54 @@ class QueueAndDeliverTests(OrderFixtureMixin, TestCase):
 
 @override_settings(**WA_SETTINGS)
 class WebhookTests(OrderFixtureMixin, TestCase):
+    """
+    ``request.build_absolute_uri()`` on a plain Django test-client POST
+    resolves to ``http://testserver<path>`` — signatures below are computed
+    against that exact URL, matching what the view will reconstruct.
+    """
+
     def setUp(self) -> None:
-        self.url = reverse("whatsapp:webhook")
+        self.path = reverse("whatsapp:webhook")
+        self.full_url = f"http://testserver{self.path}"
         self.message = WhatsAppMessage.objects.create(
-            phone="919876543210",
+            phone="971509876543",
             template_id="t",
             status=MessageStatus.SENT,
-            provider_message_id="gs-X",
+            provider_message_id="SM-X",
         )
 
-    def _post(self, payload: dict, token: str = "webhook-secret"):
-        body = json.dumps(payload).encode()
-        return self.client.post(
-            f"{self.url}?token={token}", data=body, content_type="application/json"
+    def _post(self, form_data: dict, *, signature: str | None = "__auto__"):
+        sig = (
+            RequestValidator(AUTH_TOKEN).compute_signature(self.full_url, form_data)
+            if signature == "__auto__"
+            else signature
         )
+        headers = {}
+        if sig:
+            headers["HTTP_X_TWILIO_SIGNATURE"] = sig
+        return self.client.post(self.path, data=form_data, **headers)
 
     @staticmethod
-    def _status_event(*, event_type: str, gs_id: str = "gs-X", ts: int = 1700000000000, **extra):
-        return {
-            "app": "DemoApp",
-            "timestamp": ts,
-            "version": 2,
-            "type": "message-event",
-            "payload": {
-                "id": "gBEGkYaYVSEEAgnZxQ3JmKK6Wvg",
-                "gsId": gs_id,
-                "type": event_type,
-                "destination": "919876543210",
-                "payload": extra,
-            },
-        }
+    def _status_event(*, status: str, sid: str = "SM-X", **extra) -> dict:
+        event = {"MessageSid": sid, "MessageStatus": status, "AccountSid": "ACtest"}
+        event.update(extra)
+        return event
 
     @staticmethod
-    def _message_event(*, msg_id: str, source: str, text: str):
-        return {
-            "app": "DemoApp",
-            "timestamp": 1700000000000,
-            "version": 2,
-            "type": "message",
-            "payload": {
-                "id": msg_id,
-                "source": source,
-                "type": "text",
-                "payload": {"text": text},
-                "sender": {
-                    "phone": source,
-                    "name": "Andy",
-                    "country_code": "91",
-                    "dial_code": source,
-                },
-            },
-        }
+    def _inbound_event(*, sid: str, from_: str, body: str) -> dict:
+        return {"MessageSid": sid, "From": f"whatsapp:{from_}", "To": "whatsapp:+971500000001", "Body": body}
 
-    def test_missing_token_rejected(self) -> None:
-        resp = self.client.post(
-            self.url, data=json.dumps({}).encode(), content_type="application/json"
-        )
+    def test_missing_signature_rejected(self) -> None:
+        resp = self._post(self._status_event(status="delivered"), signature="")
         self.assertEqual(resp.status_code, 403)
 
-    def test_wrong_token_rejected(self) -> None:
-        resp = self._post(self._status_event(event_type="delivered"), token="wrong")
+    def test_wrong_signature_rejected(self) -> None:
+        resp = self._post(self._status_event(status="delivered"), signature="not-the-real-signature")
         self.assertEqual(resp.status_code, 403)
 
     def test_status_progression_never_goes_backwards(self) -> None:
-        for event_type, ts in (("read", 1700000200000), ("delivered", 1700000100000)):
-            resp = self._post(self._status_event(event_type=event_type, ts=ts))
+        for status in ("read", "delivered"):
+            resp = self._post(self._status_event(status=status))
             self.assertEqual(resp.status_code, 200)
         self.message.refresh_from_db()
         self.assertEqual(self.message.status, MessageStatus.READ)
@@ -295,23 +293,26 @@ class WebhookTests(OrderFixtureMixin, TestCase):
         self.assertIsNotNone(self.message.read_at)
 
     def test_failed_status(self) -> None:
-        self._post(
-            self._status_event(event_type="failed", code=470, reason="24 hour window expired")
-        )
+        self._post(self._status_event(status="failed", ErrorCode="63016", ErrorMessage="24 hour window expired"))
         self.message.refresh_from_db()
         self.assertEqual(self.message.status, MessageStatus.FAILED)
-        self.assertEqual(self.message.error_code, "470")
+        self.assertEqual(self.message.error_code, "63016")
         self.assertEqual(self.message.error_message, "24 hour window expired")
 
-    def test_enqueued_event_is_ignored(self) -> None:
-        resp = self._post(self._status_event(event_type="enqueued"))
+    def test_undelivered_status_is_treated_as_failed(self) -> None:
+        self._post(self._status_event(status="undelivered", ErrorCode="63015"))
+        self.message.refresh_from_db()
+        self.assertEqual(self.message.status, MessageStatus.FAILED)
+
+    def test_queued_status_is_ignored(self) -> None:
+        resp = self._post(self._status_event(status="queued"))
         self.assertEqual(resp.status_code, 200)
         self.message.refresh_from_db()
         self.assertEqual(self.message.status, MessageStatus.SENT)
 
     def test_inbound_stop_opts_out(self) -> None:
         self.make_order()
-        payload = self._message_event(msg_id="gBEGk.IN1", source="919876543210", text="STOP")
+        payload = self._inbound_event(sid="SM-IN1", from_="+971509876543", body="STOP")
         process_webhook_payload(payload)
         process_webhook_payload(payload)  # redelivery
         self.assertEqual(
@@ -319,3 +320,11 @@ class WebhookTests(OrderFixtureMixin, TestCase):
         )
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.notify_via_whatsapp)
+
+    def test_inbound_webhook_end_to_end(self) -> None:
+        resp = self._post(self._inbound_event(sid="SM-IN2", from_="+971509876543", body="hello"))
+        self.assertEqual(resp.status_code, 200)
+        msg = WhatsAppMessage.objects.get(provider_message_id="SM-IN2")
+        self.assertEqual(msg.direction, MessageDirection.INBOUND)
+        self.assertEqual(msg.phone, "971509876543")
+        self.assertEqual(msg.text, "hello")

@@ -1,5 +1,5 @@
 """
-Runtime configuration for the WhatsApp integration (Gupshup WhatsApp Business API).
+Runtime configuration for the WhatsApp integration (Twilio WhatsApp Business API).
 
 """
 
@@ -7,28 +7,23 @@ from __future__ import annotations
 
 from django.conf import settings
 
-API_BASE_URL = "https://api.gupshup.io"
-
 
 def is_enabled() -> bool:
     """Master switch. When False, order events never queue a WhatsApp message."""
     return bool(getattr(settings, "WHATSAPP_ENABLED", False))
 
 
-def api_key() -> str:
-    return (getattr(settings, "GUPSHUP_API_KEY", "") or "").strip()
+def account_sid() -> str:
+    return (getattr(settings, "TWILIO_ACCOUNT_SID", "") or "").strip()
 
 
-def source_number() -> str:
-    return (getattr(settings, "GUPSHUP_SOURCE_NUMBER", "") or "").strip()
+def auth_token() -> str:
+    return (getattr(settings, "TWILIO_AUTH_TOKEN", "") or "").strip()
 
 
-def app_name() -> str:
-    return (getattr(settings, "GUPSHUP_APP_NAME", "") or "").strip()
-
-
-def webhook_secret() -> str:
-    return (getattr(settings, "GUPSHUP_WEBHOOK_SECRET", "") or "").strip()
+def whatsapp_number() -> str:
+    """E.164 number (no ``whatsapp:`` prefix, e.g. ``+971500000000``)."""
+    return (getattr(settings, "TWILIO_WHATSAPP_NUMBER", "") or "").strip()
 
 
 def otp_template_id() -> str:
@@ -38,7 +33,7 @@ def otp_template_id() -> str:
 
 
 def default_country_code() -> str:
-    return (getattr(settings, "WHATSAPP_DEFAULT_COUNTRY_CODE", "") or "91").strip().lstrip("+")
+    return (getattr(settings, "WHATSAPP_DEFAULT_COUNTRY_CODE", "") or "971").strip().lstrip("+")
 
 
 def request_timeout() -> int:
@@ -47,4 +42,4 @@ def request_timeout() -> int:
 
 def is_configured() -> bool:
     """True when the credentials needed to *send* are present."""
-    return bool(api_key() and source_number() and app_name())
+    return bool(account_sid() and auth_token() and whatsapp_number())

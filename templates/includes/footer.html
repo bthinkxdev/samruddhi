@@ -56,6 +56,9 @@
         {% endif %}
       </div>
     </div>
-    <p class="footer-copy text-center mb-0">&copy; {% now "Y" %} {{ site_settings.site_name }}. {% trans "All rights reserved." %}</p>
+    <p class="footer-copy text-center mb-0">&copy; {% now "Y" %} {% if site_settings.legal_company_name %}{{ site_settings.legal_company_name }}{% else %}{{ site_settings.site_name }}{% endif %}. {% trans "All rights reserved." %}</p>
+    {% if site_settings.legal_company_name %}
+    <p class="footer-copy text-center mb-0">{{ site_settings.legal_company_name }}{% if site_settings.address %} &middot; {{ site_settings.address|linebreaksbr }}{% endif %}</p>
+    {% endif %}
   </div>
 </footer>

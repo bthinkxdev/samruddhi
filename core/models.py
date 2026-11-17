@@ -210,6 +210,13 @@ class SiteSettings(TimeStampedModel):
     """
 
     site_name = models.CharField(max_length=120, default="Samruddhi")
+    legal_company_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+        verbose_name="Legal Company Name",
+        help_text="Full registered legal entity name (e.g. as shown on the trade license), shown in the footer and About Us page alongside the trade name.",
+    )
     tagline = models.CharField(
         max_length=160,
         blank=True,
@@ -285,7 +292,7 @@ class SiteSettings(TimeStampedModel):
         blank=True,
         default="",
         verbose_name="WhatsApp OTP Template ID",
-        help_text="Gupshup template ID (UUID) used to send WhatsApp OTP verification codes.",
+        help_text="Twilio Content SID (HX...) used to send WhatsApp OTP verification codes.",
     )
     dashboard_allowed_ips = models.TextField(
         blank=True,
