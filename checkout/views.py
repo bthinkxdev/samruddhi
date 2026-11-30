@@ -462,9 +462,20 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
             profile = login_or_create_customer_by_phone(phone=normalized_guest_phone)
 
     if profile:
-        if normalized_guest_phone and profile.phone != normalized_guest_phone:
-            profile.phone = normalized_guest_phone
-            profile.save(update_fields=["phone", "updated_at"])
+        if normalized_guest_phone:
+            update_fields = []
+            if profile.phone != normalized_guest_phone:
+                profile.phone = normalized_guest_phone
+                update_fields.append("phone")
+            if not profile.phone_verified:
+                profile.phone_verified = True
+                update_fields.append("phone_verified")
+            if not profile.notify_via_whatsapp:
+                profile.notify_via_whatsapp = True
+                update_fields.append("notify_via_whatsapp")
+            if update_fields:
+                update_fields.append("updated_at")
+                profile.save(update_fields=update_fields)
         if guest_name:
             parts = guest_name.split(" ", 1)
             first_name = parts[0]

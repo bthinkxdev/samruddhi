@@ -112,7 +112,7 @@ def build_order_context(order: Any) -> dict[str, str]:
 
     return {
         "customer_name": customer_name,
-        "order_number": order.order_number or str(order.pk),
+        "order_number": (order.order_number or str(order.pk)).lstrip("#"),
         "store_name": get_site_settings().site_name or "",
         "order_total": f"{symbol} {order.total_amount}",
         "order_status": order.get_order_status_display(),
