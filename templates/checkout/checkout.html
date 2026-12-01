@@ -5,7 +5,10 @@
 
 {% block extra_head %}
 <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/css/intlTelInput.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/js/intlTelInput.min.js"></script>
 <style>
+  .iti, .iti input { width: 100%; height: 100%; }
   .ts-control {
     border-radius: 0.25rem;
     font-size: 0.875rem;
@@ -56,7 +59,11 @@
             <label class="form-label small">{% trans "WhatsApp Number" %} <span class="text-danger">*</span></label>
             <div class="jm-wa-verify">
               <div class="d-flex gap-2">
-                <input type="tel" name="guest_phone" id="checkout-whatsapp-phone" class="form-control form-control-sm"
+                <div class="flex-grow-1">
+                  <input type="tel" id="checkout-whatsapp-local" class="form-control form-control-sm"
+                    inputmode="numeric" placeholder="{% trans 'Enter WhatsApp number' %}">
+                </div>
+                <input type="hidden" name="guest_phone" id="checkout-whatsapp-phone"
                   value="{{ checkout_session.customer_profile.phone|default:checkout_verified_phone|default:'' }}">
                 <button type="button" id="checkout-whatsapp-verify-btn" class="btn btn-outline-theme btn-sm text-nowrap">
                   {% trans "Verify" %}
@@ -563,13 +570,14 @@
 
     (function () {
       var verifyBtn = document.getElementById('checkout-whatsapp-verify-btn');
+      var localInput = document.getElementById('checkout-whatsapp-local');
       var phoneInput = document.getElementById('checkout-whatsapp-phone');
       var statusEl = document.getElementById('checkout-whatsapp-status');
       var otpRow = document.getElementById('checkout-whatsapp-otp-row');
       var otpInput = document.getElementById('checkout-whatsapp-otp-input');
       var otpVerifyBtn = document.getElementById('checkout-whatsapp-otp-verify-btn');
       var resendBtn = document.getElementById('checkout-whatsapp-otp-resend-btn');
-      if (!verifyBtn || !phoneInput) return;
+      if (!verifyBtn || !phoneInput || !localInput) return;
       var verifyBtnLabel = verifyBtn.innerText.trim();
 
       var serverVerifiedPhone = '{{ checkout_verified_phone|default:""|escapejs }}';
@@ -580,6 +588,25 @@
       } else {
         window.checkoutWhatsAppVerifiedPhone = null;
       }
+
+      var iti = window.intlTelInput ? window.intlTelInput(localInput, {
+        initialCountry: 'ae',
+        separateDialCode: true,
+        autoPlaceholder: 'off'
+      }) : null;
+      if (iti && phoneInput.value) {
+        iti.setNumber(phoneInput.value.charAt(0) === '+' ? phoneInput.value : '+' + phoneInput.value);
+      }
+      function syncPhoneValue() {
+        var digits = localInput.value.replace(/\D/g, '');
+        if (localInput.value !== digits) localInput.value = digits;
+        var clean = digits.replace(/^0+/, '');
+        var dial = iti ? iti.getSelectedCountryData().dialCode : '971';
+        phoneInput.value = clean ? ('+' + dial + clean) : '';
+        phoneInput.dispatchEvent(new Event('input'));
+      }
+      localInput.addEventListener('input', syncPhoneValue);
+      localInput.addEventListener('countrychange', syncPhoneValue);
 
       function csrfToken() {
         var el = document.querySelector('input[name=csrfmiddlewaretoken]');
@@ -594,7 +621,7 @@
 
       function isSamePhone(a, b) {
         var x = (a || '').replace(/\D/g, ''), y = (b || '').replace(/\D/g, '');
-        return !!x && !!y && x.slice(-10) === y.slice(-10);
+        return !!x && !!y && x === y;
       }
       window.checkoutIsWhatsAppVerified = function (phone) {
         return isSamePhone(window.checkoutWhatsAppVerifiedPhone, phone);
