@@ -1,0 +1,27 @@
+{% load i18n %}
+<link href="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/css/intlTelInput.css" rel="stylesheet">
+<style>.iti { width: 100%; }</style>
+<input type="tel" id="{{ local_id }}" class="{{ input_class|default:'form-control' }}" inputmode="numeric" placeholder="{% trans 'Enter WhatsApp number' %}"{% if is_required %} required{% endif %}>
+<input type="hidden" name="{{ field_name }}" id="{{ input_id }}" value="{{ value|default:'' }}">
+<script src="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/js/intlTelInput.min.js"></script>
+<script>
+  (function () {
+    var localInput = document.getElementById('{{ local_id|escapejs }}');
+    var phoneInput = document.getElementById('{{ input_id|escapejs }}');
+    if (!localInput || !phoneInput || !window.intlTelInput) return;
+    var iti = window.intlTelInput(localInput, { initialCountry: 'ae', separateDialCode: true, autoPlaceholder: 'off' });
+    if (phoneInput.value) {
+      iti.setNumber(phoneInput.value.charAt(0) === '+' ? phoneInput.value : '+' + phoneInput.value);
+    }
+    function sync() {
+      var digits = localInput.value.replace(/\D/g, '');
+      if (localInput.value !== digits) localInput.value = digits;
+      var clean = digits.replace(/^0+/, '');
+      phoneInput.value = clean ? ('+' + iti.getSelectedCountryData().dialCode + clean) : '';
+      phoneInput.dispatchEvent(new Event('input'));
+    }
+    localInput.addEventListener('input', sync);
+    localInput.addEventListener('countrychange', sync);
+    if (localInput.form) localInput.form.addEventListener('submit', sync);
+  })();
+</script>

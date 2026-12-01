@@ -866,16 +866,16 @@ def email_otp_request_view(request: HttpRequest) -> HttpResponse:
         import time
         return render(request, "accounts/email_otp_request.html", {"form": form, "next": next_url, "captcha_bust": int(time.time() * 1000)}, status=400)
 
-    email = form.cleaned_data["email"]
+    phone = form.cleaned_data["phone"]
     try:
-        request_email_otp(email=email, purpose=OTPPurpose.LOGIN)
+        request_otp(phone=phone, purpose=OTPPurpose.LOGIN, channel="whatsapp")
     except Exception as exc:
         form.add_error(None, f"Error generating OTP: {str(exc)}")
         import time
         return render(request, "accounts/email_otp_request.html", {"form": form, "next": next_url, "captcha_bust": int(time.time() * 1000)}, status=400)
 
     from django.utils.http import urlencode
-    query_params = urlencode({"email": email, "purpose": "login", "next": next_url})
+    query_params = urlencode({"phone": phone, "purpose": "login", "next": next_url})
     return redirect(f"/accounts/verify-email-otp/?{query_params}")
 
 
@@ -890,8 +890,8 @@ def _clear_submitted_otp(form) -> None:
 @never_cache
 @require_http_methods(["GET", "POST"])
 def email_otp_verify_view(request: HttpRequest) -> HttpResponse:
-    """Verify email 4-digit OTP for customer login."""
-    email = request.GET.get("email") or request.POST.get("email", "")
+    """Verify WhatsApp 6-digit OTP for customer login."""
+    phone = request.GET.get("phone") or request.POST.get("phone", "")
     purpose = request.GET.get("purpose") or request.POST.get("purpose", OTPPurpose.LOGIN)
     next_url = request.GET.get("next") or request.POST.get("next", "")
 
@@ -899,11 +899,11 @@ def email_otp_verify_view(request: HttpRequest) -> HttpResponse:
         return redirect(next_url or "accounts:dashboard")
 
     if request.method == "GET":
-        form = EmailOTPVerifyForm(initial={"email": email})
+        form = EmailOTPVerifyForm(initial={"phone": phone})
         return render(
-            request, 
-            "accounts/email_otp_verify.html", 
-            {"form": form, "email": email, "purpose": purpose, "next": next_url}
+            request,
+            "accounts/email_otp_verify.html",
+            {"form": form, "phone": phone, "purpose": purpose, "next": next_url},
         )
 
     data = _json_body(request) or request.POST.dict()
@@ -911,27 +911,27 @@ def email_otp_verify_view(request: HttpRequest) -> HttpResponse:
     if not form.is_valid():
         _clear_submitted_otp(form)
         return render(
-            request, 
-            "accounts/email_otp_verify.html", 
-            {"form": form, "email": email, "purpose": purpose, "next": next_url}, 
-            status=400
+            request,
+            "accounts/email_otp_verify.html",
+            {"form": form, "phone": phone, "purpose": purpose, "next": next_url},
+            status=400,
         )
 
     otp_code = form.cleaned_data["otp_code"]
 
     try:
-        verify_email_otp(email=email, otp_code=otp_code, purpose=purpose)
+        verify_otp(phone=phone, otp_code=otp_code, purpose=purpose)
     except Exception as exc:
         form.add_error("otp_code", str(exc))
         _clear_submitted_otp(form)
         return render(
-            request, 
-            "accounts/email_otp_verify.html", 
-            {"form": form, "email": email, "purpose": purpose, "next": next_url}, 
-            status=400
+            request,
+            "accounts/email_otp_verify.html",
+            {"form": form, "phone": phone, "purpose": purpose, "next": next_url},
+            status=400,
         )
 
-    profile = login_or_create_customer_by_email(email=email)
+    profile = login_or_create_customer_by_phone(phone=phone)
     login(request, profile.user, backend="django.contrib.auth.backends.ModelBackend")
 
     if next_url:
@@ -943,16 +943,19 @@ def email_otp_verify_view(request: HttpRequest) -> HttpResponse:
 
 @require_POST
 def resend_email_otp_view(request: HttpRequest) -> HttpResponse:
-    """Resend email OTP directly within the verify screen without requiring captcha re-submission."""
+    """Resend WhatsApp OTP directly within the verify screen without requiring captcha re-submission."""
     data = _json_body(request) or request.POST.dict()
-    email = (data.get("email") or "").strip()
+    phone = (data.get("phone") or "").strip()
     purpose = data.get("purpose") or OTPPurpose.LOGIN
 
-    if not email:
-        return _error_response("Email address is required.", status=400)
+    if not phone:
+        return _error_response("WhatsApp number is required.", status=400)
 
     try:
-        request_email_otp(email=email, purpose=purpose)
+        from whatsapp.services import normalize_phone
+
+        phone = normalize_phone(phone)
+        request_otp(phone=phone, purpose=purpose, channel="whatsapp")
     except Exception as exc:
         msg = getattr(exc, "messages", [str(exc)])[0] if hasattr(exc, "messages") else str(exc)
         if _wants_json(request):
@@ -960,16 +963,16 @@ def resend_email_otp_view(request: HttpRequest) -> HttpResponse:
         from django.contrib import messages
         messages.error(request, msg)
         from django.utils.http import urlencode
-        return redirect(f"/accounts/verify-email-otp/?{urlencode({'email': email, 'purpose': purpose})}")
+        return redirect(f"/accounts/verify-email-otp/?{urlencode({'phone': phone, 'purpose': purpose})}")
 
     if _wants_json(request):
-        return _success_response({"message": "Verification code sent successfully."})
+        return _success_response({"message": "Verification code sent on WhatsApp."})
 
     from django.contrib import messages
-    messages.success(request, "A new verification code has been sent to your email.")
+    messages.success(request, "A new verification code has been sent on WhatsApp.")
     from django.utils.http import urlencode
     next_url = data.get("next") or request.GET.get("next", "")
-    params = {"email": email, "purpose": purpose}
+    params = {"phone": phone, "purpose": purpose}
     if next_url:
         params["next"] = next_url
     return redirect(f"/accounts/verify-email-otp/?{urlencode(params)}")

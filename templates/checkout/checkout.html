@@ -5,8 +5,6 @@
 
 {% block extra_head %}
 <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/css/intlTelInput.css" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/intl-tel-input@24.6.0/build/js/intlTelInput.min.js"></script>
 <style>
   .iti, .iti input { width: 100%; height: 100%; }
   .ts-control {
@@ -60,11 +58,8 @@
             <div class="jm-wa-verify">
               <div class="d-flex gap-2">
                 <div class="flex-grow-1">
-                  <input type="tel" id="checkout-whatsapp-local" class="form-control form-control-sm"
-                    inputmode="numeric" placeholder="{% trans 'Enter WhatsApp number' %}">
+                  {% include "shared/whatsapp_phone_input.html" with field_name="guest_phone" input_id="checkout-whatsapp-phone" local_id="checkout-whatsapp-local" input_class="form-control form-control-sm" value=checkout_session.customer_profile.phone|default:checkout_verified_phone|default:'' %}
                 </div>
-                <input type="hidden" name="guest_phone" id="checkout-whatsapp-phone"
-                  value="{{ checkout_session.customer_profile.phone|default:checkout_verified_phone|default:'' }}">
                 <button type="button" id="checkout-whatsapp-verify-btn" class="btn btn-outline-theme btn-sm text-nowrap">
                   {% trans "Verify" %}
                 </button>
@@ -589,25 +584,6 @@
         window.checkoutWhatsAppVerifiedPhone = null;
       }
 
-      var iti = window.intlTelInput ? window.intlTelInput(localInput, {
-        initialCountry: 'ae',
-        separateDialCode: true,
-        autoPlaceholder: 'off'
-      }) : null;
-      if (iti && phoneInput.value) {
-        iti.setNumber(phoneInput.value.charAt(0) === '+' ? phoneInput.value : '+' + phoneInput.value);
-      }
-      function syncPhoneValue() {
-        var digits = localInput.value.replace(/\D/g, '');
-        if (localInput.value !== digits) localInput.value = digits;
-        var clean = digits.replace(/^0+/, '');
-        var dial = iti ? iti.getSelectedCountryData().dialCode : '971';
-        phoneInput.value = clean ? ('+' + dial + clean) : '';
-        phoneInput.dispatchEvent(new Event('input'));
-      }
-      localInput.addEventListener('input', syncPhoneValue);
-      localInput.addEventListener('countrychange', syncPhoneValue);
-
       function csrfToken() {
         var el = document.querySelector('input[name=csrfmiddlewaretoken]');
         return el ? el.value : '';
@@ -658,6 +634,7 @@
         }
         window.checkoutWhatsAppVerifiedPhone = null;
         verifyBtn.disabled = true;
+        if (resendBtn) resendBtn.disabled = true;
         var originalLabel = verifyBtn.innerText;
         verifyBtn.innerText = '{% trans "Sending..." %}';
         postForm("{% url 'checkout:whatsapp-otp-send' %}", { phone: phone }).then(function (r) {
@@ -667,12 +644,15 @@
             otpRow.classList.remove('d-none');
             otpInput.value = '';
             otpInput.focus();
+            if (resendBtn) { setTimeout(function () { resendBtn.disabled = false; }, 60000); }
             setStatus(r.json.message || '{% trans "Code sent." %}', false);
           } else {
+            if (resendBtn) resendBtn.disabled = false;
             setStatus(r.json.message || '{% trans "Could not send the code." %}', true);
           }
         }).catch(function () {
           verifyBtn.disabled = false;
+          if (resendBtn) resendBtn.disabled = false;
           verifyBtn.innerText = originalLabel;
           setStatus('{% trans "Network error — please try again." %}', true);
         });
@@ -695,6 +675,7 @@
             setVerifyBtnVerified(true);
             otpRow.classList.add('d-none');
             setStatus('{% trans "✓ WhatsApp number verified." %}', false);
+            if (!{{ request.user.is_authenticated|yesno:"true,false" }}) { window.location.reload(); }
           } else {
             setStatus(r.json.message || '{% trans "Incorrect code." %}', true);
           }

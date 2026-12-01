@@ -249,7 +249,10 @@ def checkout_view(request: HttpRequest) -> HttpResponse:
             "selected_gateway_key": selected_gateway_key,
             "has_active_coupons": has_any_active_coupons(),
             "is_buy_now": is_buy_now,
-            "checkout_verified_phone": request.session.get("checkout_verified_phone", ""),
+            "checkout_verified_phone": (
+                request.session.get("checkout_verified_phone", "")
+                or (profile.phone if profile and profile.phone_verified and profile.phone else "")
+            ),
             **_checkout_contact_prefill(request, session),
         },
     )
@@ -318,6 +321,20 @@ def checkout_whatsapp_otp_verify_view(request: HttpRequest) -> HttpResponse:
         verify_otp(phone=phone, otp_code=otp_code, purpose=OTPPurpose.CHECKOUT_PHONE)
     except OTPVerificationError as exc:
         return JsonResponse({"success": False, "message": str(exc)}, status=400)
+
+    if not request.user.is_authenticated:
+        from django.contrib.auth import login
+        from accounts.services import login_or_create_customer_by_phone
+
+        if not request.session.get("guest_cart_id") and request.session.session_key:
+            from cart.models import Cart
+
+            guest_cart = Cart.objects.filter(session_key=request.session.session_key).first()
+            if guest_cart:
+                request.session["guest_cart_id"] = guest_cart.pk
+
+        profile = login_or_create_customer_by_phone(phone=phone)
+        login(request, profile.user, backend="django.contrib.auth.backends.ModelBackend")
 
     request.session["checkout_verified_phone"] = phone
     return JsonResponse({"success": True, "message": "Number verified."})
@@ -393,6 +410,8 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
         from whatsapp.services import normalize_phone
 
         verified_phone = request.session.get("checkout_verified_phone")
+        if not verified_phone and profile and profile.phone_verified and profile.phone:
+            verified_phone = profile.phone
         try:
             normalized_guest_phone = normalize_phone(guest_phone)
         except InvalidPhoneNumber:
@@ -464,7 +483,7 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
     if profile:
         if normalized_guest_phone:
             update_fields = []
-            if profile.phone != normalized_guest_phone:
+            if not profile.phone:
                 profile.phone = normalized_guest_phone
                 update_fields.append("phone")
             if not profile.phone_verified:
@@ -581,6 +600,10 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
             {"errors": {"__all__": [str(exc)]}},
             status=200,
         )
+
+    if normalized_guest_phone and (order.delivery_address_snapshot or {}).get("phone") != normalized_guest_phone:
+        order.delivery_address_snapshot = {**(order.delivery_address_snapshot or {}), "phone": normalized_guest_phone}
+        order.save(update_fields=["delivery_address_snapshot", "updated_at"])
 
     if meta_pixel.is_enabled():
         #stored on the order so a webhook-confirmed payment (no browser in the request) can

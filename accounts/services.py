@@ -131,6 +131,9 @@ def request_otp(*, phone: str, purpose: str, channel: str = "sms") -> OTPRequest
         OTPRateLimitError: When the Redis rate limit is exceeded.
     """
     normalized_phone = _normalize_phone(phone)
+    cooldown_key = f"accounts:otp_cooldown:{purpose}:{normalized_phone}"
+    if cache.get(cooldown_key):
+        raise OTPRateLimitError("Please wait 60 seconds before requesting another code.")
     _check_otp_rate_limit(phone=normalized_phone)
     _increment_otp_rate_limit(phone=normalized_phone)
 
@@ -155,6 +158,8 @@ def request_otp(*, phone: str, purpose: str, channel: str = "sms") -> OTPRequest
         from accounts.tasks import send_otp_sms
 
         send_otp_sms.delay(phone=normalized_phone, otp_code=otp_code)
+
+    cache.set(cooldown_key, 1, timeout=60)
     return otp_request
 
 
@@ -531,22 +536,29 @@ def login_or_create_customer_by_phone(*, phone: str) -> CustomerProfile:
     if profile is not None:
         profile.phone_verified = True
         profile.save(update_fields=["phone_verified", "updated_at"])
-        return profile
+    else:
+        currency = get_default_currency()
+        email = f"{normalized_phone.replace('+', '')}@{PHONE_PLACEHOLDER_EMAIL_DOMAIN}"
+        user = UserModel(username=email, email=email)
+        user.set_unusable_password()
+        user.save()
+        profile = CustomerProfile.objects.create(
+            user=user,
+            phone=normalized_phone,
+            phone_verified=True,
+            preferred_currency=currency,
+            # the email above is a synthetic placeholder, not a real address —
+            # never let notification dispatch treat it as one.
+            notify_via_email=False,
+        )
 
-    currency = get_default_currency()
-    email = f"{normalized_phone.replace('+', '')}@{PHONE_PLACEHOLDER_EMAIL_DOMAIN}"
-    user = UserModel(username=email, email=email)
-    user.set_unusable_password()
-    user.save()
-    return CustomerProfile.objects.create(
-        user=user,
-        phone=normalized_phone,
-        phone_verified=True,
-        preferred_currency=currency,
-        # the email above is a synthetic placeholder, not a real address —
-        # never let notification dispatch treat it as one.
-        notify_via_email=False,
-    )
+    from orders.models import Order
+
+    Order.objects.filter(
+        customer_profile__isnull=True,
+        delivery_address_snapshot__phone=normalized_phone,
+    ).update(customer_profile=profile)
+    return profile
 
 
 @transaction.atomic

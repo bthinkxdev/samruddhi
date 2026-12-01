@@ -9,7 +9,7 @@
     <div class="col-md-5">
       <div class="card p-4 shadow-sm border-0">
         <h1 class="section-title h4 mb-3 text-center">{% trans "Login" %}</h1>
-        <p class="text-muted small text-center mb-4">{% trans "Enter your email address to receive a secure login verification code" %}</p>
+        <p class="text-muted small text-center mb-4">{% trans "Enter your WhatsApp number to receive a secure login verification code" %}</p>
 
         {% if form.non_field_errors %}
         <div class="alert alert-danger py-2 small mb-3" role="alert">
@@ -24,14 +24,12 @@
           {% if next %}
           <input type="hidden" name="next" value="{{ next }}">
           {% endif %}
-          
-
 
           <div class="mb-4">
-            <label class="form-label" for="id_email">{% trans "Email Address" %}</label>
-            <input type="email" name="email" id="id_email" class="form-control" required value="{{ form.email.value|default:'' }}">
-            {% if form.email.errors %}
-            <div class="text-danger small mt-1">{% for error in form.email.errors %}{{ error }}{% endfor %}</div>
+            <label class="form-label" for="login-whatsapp-local">{% trans "WhatsApp Number" %}</label>
+            {% include "shared/whatsapp_phone_input.html" with field_name="phone" input_id="id_phone" local_id="login-whatsapp-local" value=form.phone.value is_required=True %}
+            {% if form.phone.errors %}
+            <div class="text-danger small mt-1">{% for error in form.phone.errors %}{{ error }}{% endfor %}</div>
             {% endif %}
           </div>
 
@@ -41,8 +39,6 @@
             {% trans "Send Verification Code" %}
           </button>
         </form>
-
-
       </div>
     </div>
   </div>

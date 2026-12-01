@@ -229,30 +229,37 @@ class SubscriptionCreateForm(forms.Form):
 
 
 class EmailOTPRequestForm(forms.Form):
-    """Form to request an OTP for email-based login/signup."""
+    """Form to request a WhatsApp OTP for login/signup."""
 
-    email = forms.EmailField(
-        label="Email address",
-        widget=forms.EmailInput(attrs={"class": "form-control", "placeholder": "you@example.com"}),
+    phone = forms.CharField(
+        max_length=20,
+        label="WhatsApp Number",
+        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "+919876543210", "inputmode": "tel"}),
     )
 
-    def clean_email(self):
-        return validate_real_email_domain(self.cleaned_data["email"])
+    def clean_phone(self):
+        from whatsapp.exceptions import InvalidPhoneNumber
+        from whatsapp.services import normalize_phone
+
+        try:
+            return normalize_phone(self.cleaned_data["phone"])
+        except InvalidPhoneNumber:
+            raise forms.ValidationError("Enter a valid WhatsApp number.")
 
 
 class EmailOTPVerifyForm(forms.Form):
-    """Form to verify an email OTP code."""
+    """Form to verify a 6-digit WhatsApp OTP code."""
 
-    email = forms.EmailField(widget=forms.HiddenInput())
+    phone = forms.CharField(widget=forms.HiddenInput())
     otp_code = forms.CharField(
-        max_length=4,
-        min_length=4,
-        label="4-Digit OTP Code",
+        max_length=6,
+        min_length=6,
+        label="6-Digit OTP Code",
         widget=forms.TextInput(attrs={
             "class": "form-control text-center fs-2 letter-spacing-lg",
-            "placeholder": "• • • •",
+            "placeholder": "• • • • • •",
             "autocomplete": "one-time-code",
-            "maxlength": "4",
+            "maxlength": "6",
         }),
     )
 

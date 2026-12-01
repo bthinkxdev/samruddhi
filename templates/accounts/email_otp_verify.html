@@ -23,8 +23,8 @@
             </div>
             <h1 class="h4 fw-bold text-slate-800 mb-2">{% trans "Verification Code" %}</h1>
             <p class="text-muted small px-3 mb-0">
-              {% trans "We've sent a 4-digit secure code to your email" %}<br>
-              <span class="fw-semibold text-slate-900">{{ email }}</span>
+              {% trans "We've sent a 6-digit secure code to your WhatsApp" %}<br>
+              <span class="fw-semibold text-slate-900">{{ phone }}</span>
             </p>
           </div>
 
@@ -46,22 +46,24 @@
           </div>
           {% endif %}
 
-          <form method="post" id="otp-verify-form" action="{% url 'accounts:verify-email-otp' %}?email={{ email|urlencode }}&purpose={{ purpose|urlencode }}{% if next %}&next={{ next|urlencode }}{% endif %}" class="needs-validation" novalidate>
+          <form method="post" id="otp-verify-form" action="{% url 'accounts:verify-email-otp' %}?phone={{ phone|urlencode }}&purpose={{ purpose|urlencode }}{% if next %}&next={{ next|urlencode }}{% endif %}" class="needs-validation" novalidate>
             {% csrf_token %}
             {% if next %}
             <input type="hidden" name="next" value="{{ next }}">
             {% endif %}
             
             <div style="display:none !important;">
-              {{ form.email }}
+              {{ form.phone }}
               {{ form.otp_code }}
             </div>
 
             <div class="mb-4 text-center">
               <label class="form-label text-slate-800 fw-semibold small mb-3" for="id_otp_code">
-                {% trans "Enter 4-Digit Code" %}
+                {% trans "Enter 6-Digit Code" %}
               </label>
-              <div class="otp-inputs-wrapper d-flex justify-content-center gap-3">
+              <div class="otp-inputs-wrapper d-flex justify-content-center gap-2">
+                <input type="text" class="otp-digit-field form-control" pattern="[0-9]" inputmode="numeric" autocomplete="off" />
+                <input type="text" class="otp-digit-field form-control" pattern="[0-9]" inputmode="numeric" autocomplete="off" />
                 <input type="text" class="otp-digit-field form-control" pattern="[0-9]" inputmode="numeric" autocomplete="off" />
                 <input type="text" class="otp-digit-field form-control" pattern="[0-9]" inputmode="numeric" autocomplete="off" />
                 <input type="text" class="otp-digit-field form-control" pattern="[0-9]" inputmode="numeric" autocomplete="off" />
@@ -282,7 +284,7 @@
           "X-CSRFToken": "{{ csrf_token }}"
         },
         body: JSON.stringify({
-          email: "{{ email|escapejs }}",
+          phone: "{{ phone|escapejs }}",
           purpose: "{{ purpose|default:'login'|escapejs }}"
         })
       })
