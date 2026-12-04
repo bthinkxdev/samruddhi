@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.conf import settings
 from django.http import HttpRequest
 
 from core import meta_pixel
@@ -26,7 +27,7 @@ def storefront(request: HttpRequest) -> dict[str, Any]:
         is_checkout_or_payment = (
             path.startswith("/checkout/")
             or path.startswith("/payments/")
-            or path.startswith("/admin/")
+            or path.startswith(f"/{settings.ADMIN_URL_SEGMENT}/")
             or path.startswith("/static/")
             or path.startswith("/media/")
             or path.startswith("/__debug__/")

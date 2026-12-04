@@ -21,7 +21,7 @@ sitemaps = {
 }
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path(f"{settings.ADMIN_URL_SEGMENT}/", admin.site.urls),
     path("sitemap.xml", index, {"sitemaps": sitemaps}, name="sitemap-index"),
     path(
         "sitemap-<section>.xml",
@@ -39,7 +39,7 @@ urlpatterns = [
     path("orders/", include("orders.urls")),
     path("payments/", include("payments.urls")),
     path("reports/", include("reports.urls")),
-    path("dashboard/", include("dashboard.urls")),
+    path(f"{settings.DASHBOARD_URL_SEGMENT}/", include("dashboard.urls")),
     path("whatsapp/", include("whatsapp.urls")),
 ]
 

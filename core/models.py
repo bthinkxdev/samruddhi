@@ -294,14 +294,23 @@ class SiteSettings(TimeStampedModel):
         verbose_name="WhatsApp OTP Template ID",
         help_text="Twilio Content SID (HX...) used to send WhatsApp OTP verification codes.",
     )
+    dashboard_ip_restriction_enabled = models.BooleanField(
+        default=False,
+        verbose_name="Restrict dashboard by IP",
+        help_text=(
+            "When on, only the IPs/ranges listed below can reach the vendor dashboard. "
+            "Turn this off to quickly allow access from anywhere again without clearing "
+            "the list below."
+        ),
+    )
     dashboard_allowed_ips = models.TextField(
         blank=True,
         default="",
         verbose_name="Dashboard allowed IPs",
         help_text=(
             "Restrict admin dashboard access to these IPs/ranges, comma-separated "
-            "(e.g. 203.0.113.4, 198.51.100.0/24). Leave blank to allow anyone to "
-            "reach the dashboard login."
+            "(e.g. 203.0.113.4, 198.51.100.0/24). Has no effect unless \"Restrict "
+            "dashboard by IP\" above is also turned on."
         ),
     )
     razorpay_key_id = models.CharField(

@@ -46,18 +46,20 @@ def _ip_allowed(ip: str, allowed: list[str]) -> bool:
     return False
 
 
-def _db_allowed_ips() -> list[str]:
+def _db_allowed_ips() -> tuple[bool, list[str]]:
     """
-    Read SiteSettings.dashboard_allowed_ips (set from the dashboard Settings
-    page), tolerating a missing table — e.g. before migrations have run.
+    Read the IP-restriction toggle and allowlist from the dashboard Settings
+    page, tolerating a missing table — e.g. before migrations have run.
     """
     try:
         from core.services import get_site_settings
 
-        raw = get_site_settings().dashboard_allowed_ips
+        site_settings = get_site_settings()
+        raw = site_settings.dashboard_allowed_ips
+        enabled = site_settings.dashboard_ip_restriction_enabled
     except Exception:
-        return []
-    return [entry.strip() for entry in raw.split(",") if entry.strip()]
+        return False, []
+    return enabled, [entry.strip() for entry in raw.split(",") if entry.strip()]
 
 
 class DashboardIPAllowlistMiddleware:
@@ -69,18 +71,20 @@ class DashboardIPAllowlistMiddleware:
     "Dashboard allowed IPs" field on the dashboard's own Settings page
     (SiteSettings.dashboard_allowed_ips). Either one is enough to populate it.
 
-    A no-op whenever both are empty, which is the default — the restriction
-    only activates once at least one is explicitly configured, so it can't
-    silently lock everyone (including the real admin) out.
+    Enforced only when BOTH the "Restrict dashboard by IP" toggle
+    (SiteSettings.dashboard_ip_restriction_enabled) is on AND the merged
+    allowlist is non-empty — a no-op otherwise, which is the default, so it
+    can't silently lock everyone (including the real admin) out.
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        if request.path.startswith("/dashboard/"):
-            allowed = list(getattr(settings, "DASHBOARD_ALLOWED_IPS", [])) + _db_allowed_ips()
-            if allowed:
+        if request.path.startswith(f"/{settings.DASHBOARD_URL_SEGMENT}/"):
+            enabled, db_ips = _db_allowed_ips()
+            allowed = list(getattr(settings, "DASHBOARD_ALLOWED_IPS", [])) + db_ips
+            if enabled and allowed:
                 ip = get_client_ip(request)
                 if not _ip_allowed(ip, allowed):
                     logger.warning(

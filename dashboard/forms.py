@@ -1015,6 +1015,7 @@ class SiteSettingsForm(forms.ModelForm):
         "meta_capi_access_token",
         "clear_meta_capi_access_token",
         "whatsapp_otp_template_id",
+        "dashboard_ip_restriction_enabled",
         "dashboard_allowed_ips",
     ]
 
@@ -1051,6 +1052,7 @@ class SiteSettingsForm(forms.ModelForm):
             "meta_pixel_id",
             "meta_capi_access_token",
             "whatsapp_otp_template_id",
+            "dashboard_ip_restriction_enabled",
             "dashboard_allowed_ips",
         ]
         labels = {
