@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.http import HttpRequest
 
 from notifications.models import Notification
@@ -14,7 +15,7 @@ def dashboard_chrome(request: HttpRequest) -> dict:
     Kept cheap: returns an empty dict for non-dashboard requests or anonymous
     users so it adds no query cost to the storefront.
     """
-    if not request.path.startswith("/dashboard/"):
+    if not request.path.startswith(f"/{settings.DASHBOARD_URL_SEGMENT}/"):
         return {}
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:

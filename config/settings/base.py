@@ -27,6 +27,16 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 #never silently lock the real admin out. See dashboard/middleware.py.
 DASHBOARD_ALLOWED_IPS = env.list("DASHBOARD_ALLOWED_IPS", default=[])
 
+#secret URL-path segments for /admin/ and /dashboard/ — set via env to make the real
+#login pages unreachable at the well-known path (bots/scanners hit the plain path and
+#get a 404 instead of a login form). This is an obscurity layer on top of normal auth,
+#not a replacement for it. Blank in dev/no-op: falls back to the plain "admin"/"dashboard"
+#path segment so local URLs keep working without any token configured.
+DJANGO_ADMIN_TOKEN = env("DJANGO_ADMIN_TOKEN", default="").strip()
+VENDOR_DASHBOARD_TOKEN = env("VENDOR_DASHBOARD_TOKEN", default="").strip()
+ADMIN_URL_SEGMENT = f"admin-{DJANGO_ADMIN_TOKEN}" if DJANGO_ADMIN_TOKEN else "admin"
+DASHBOARD_URL_SEGMENT = f"dashboard-{VENDOR_DASHBOARD_TOKEN}" if VENDOR_DASHBOARD_TOKEN else "dashboard"
+
 LOCAL_APPS = [
     "core",
     "accounts",
