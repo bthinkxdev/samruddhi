@@ -445,13 +445,20 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
             errors["guest_city"] = ["Enter a valid city containing letters."]
 
         if not guest_state:
-            errors["guest_state"] = ["State / Province is required."]
-        elif re.fullmatch(r"^\d+$", guest_state):
-            errors["guest_state"] = ["State cannot consist of numbers only."]
-        elif re.fullmatch(r"^[^a-zA-Z0-9]+$", guest_state):
-            errors["guest_state"] = ["State cannot consist of special characters only."]
-        elif not re.search(r"[a-zA-Z]", guest_state):
-            errors["guest_state"] = ["Enter a valid state containing letters."]
+            errors["guest_state"] = ["Emirate is required."]
+        else:
+            from core.models import State
+
+            active_qs = State.objects.filter(is_active=True)
+            canonical_emirate = (
+                active_qs.filter(name__iexact=guest_state)
+                .values_list("name", flat=True)
+                .first()
+            )
+            if canonical_emirate:
+                guest_state = canonical_emirate
+            elif active_qs.exists():
+                errors["guest_state"] = ["Please select a valid Emirate."]
 
         if not guest_pincode:
             errors["guest_pincode"] = ["PIN / Postal Code is required."]

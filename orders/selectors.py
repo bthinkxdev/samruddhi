@@ -95,7 +95,10 @@ def get_order_tracking_view(
     if customer_profile is not None:
         queryset = queryset.filter(customer_profile=customer_profile)
 
-    order = queryset.filter(pk=order_id).first()
+    order = (
+        queryset.filter(order_number__in=[f"#{order_id}", str(order_id)]).first()
+        or queryset.filter(pk=order_id).first()
+    )
     if order is None:
         return None
 

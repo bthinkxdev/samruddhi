@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+
 from celery import shared_task
+
+logger = logging.getLogger(__name__)
 
 from notifications.services import (
     create_notification,
@@ -90,7 +94,7 @@ def dispatch_new_order_admin_notification(*, order_id: int) -> None:
     from orders.models import Order
 
     site_settings = get_site_settings()
-    if not site_settings.order_notification_email:
+    if not site_settings.order_notification_email and not site_settings.whatsapp_number:
         return
 
     order = (
@@ -117,7 +121,24 @@ def dispatch_new_order_admin_notification(*, order_id: int) -> None:
         f"View in dashboard for full details."
     )
 
-    send_email(email=site_settings.order_notification_email, subject=subject, message=body)
+    if site_settings.order_notification_email:
+        try:
+            send_email(email=site_settings.order_notification_email, subject=subject, message=body)
+        except Exception:
+            logger.exception("Admin email notification failed for order %s", order.pk)
+
+    if site_settings.whatsapp_number:
+        try:
+            from whatsapp.models import EVENT_VENDOR_ORDER_PLACED
+            from whatsapp.services import queue_order_event
+
+            queue_order_event(
+                order=order,
+                event=EVENT_VENDOR_ORDER_PLACED,
+                phone=site_settings.whatsapp_number,
+            )
+        except Exception:
+            logger.exception("Vendor WhatsApp notification failed for order %s", order.pk)
 
 
 @shared_task(name="notifications.tasks.dispatch_order_confirmation_notification")
