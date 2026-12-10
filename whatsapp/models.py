@@ -10,6 +10,7 @@ from core.models import TimeStampedModel
 # event fired right after an order is placed (online payment captured or COD placed).
 # every other event key is an orders.models.OrderStatus value.
 EVENT_ORDER_PLACED = "order_placed"
+EVENT_VENDOR_ORDER_PLACED = "vendor_order_placed"
 
 TEMPLATE_VARIABLES: dict[str, str] = {
     "customer_name": "Customer first name",
@@ -27,7 +28,10 @@ def event_choices() -> list[tuple[str, str]]:
     """
     from orders.models import OrderStatus
 
-    return [(EVENT_ORDER_PLACED, "Order placed (confirmation)")] + [
+    return [
+        (EVENT_ORDER_PLACED, "Order placed (confirmation)"),
+        (EVENT_VENDOR_ORDER_PLACED, "Vendor: New order alert"),
+    ] + [
         (value, f"Status → {label}") for value, label in OrderStatus.choices
     ]
 

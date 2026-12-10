@@ -273,7 +273,7 @@ class CustomerProfileEditForm(forms.Form):
     address_line1 = forms.CharField(max_length=255, label="Address Line 1", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
     address_line2 = forms.CharField(max_length=255, label="Address Line 2", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
     city = forms.CharField(label="City", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
-    state = forms.CharField(max_length=120, label="State / Province", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
+    state = forms.CharField(max_length=120, label="Emirate", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
     pincode = forms.CharField(max_length=20, label="PIN / Postal Code", required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
 
 
@@ -288,7 +288,7 @@ class AddressEditForm(forms.Form):
                             widget=forms.TextInput(attrs={"class": "form-control"}))
     city = forms.CharField(max_length=120, label="City",
                            widget=forms.TextInput(attrs={"class": "form-control"}))
-    state = forms.ChoiceField(label="State", choices=(), widget=forms.Select(attrs={"class": "form-select"}))
+    state = forms.ChoiceField(label="Emirate", choices=(), widget=forms.Select(attrs={"class": "form-select"}))
     pincode = forms.CharField(max_length=20, label="PIN / Postal Code",
                               widget=forms.TextInput(attrs={"class": "form-control", "inputmode": "numeric"}))
     make_default = forms.BooleanField(required=False, label="Set as my default address",
@@ -300,7 +300,7 @@ class AddressEditForm(forms.Form):
         names = list(State.objects.filter(is_active=True).values_list("name", flat=True))
         if current_state and current_state not in names:
             names.insert(0, current_state)  # keep a legacy value selectable
-        self.fields["state"].choices = [("", "Select state...")] + [(n, n) for n in names]
+        self.fields["state"].choices = [("", "Select emirate...")] + [(n, n) for n in names]
 
     @staticmethod
     def _text_check(value: str, what: str) -> str:
