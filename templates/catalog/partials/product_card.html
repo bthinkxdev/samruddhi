@@ -16,17 +16,20 @@
   data-product-variants="{{ product.quick_view_variants_json }}">
   {# Media: only the image sits inside .ratio so Bootstrap does not stretch badge/actions into a full-bleed blocker. #}
   <div class="jm-product-card__media">
-    {% with img_main=product.primary_images.0 img_hover=product.primary_images.1 %}
-    <a href="{% url 'catalog:pdp' slug=product.slug %}" class="jm-product-card__img-link ratio ratio-1x1 {% if img_hover and img_hover.image %}has-hover-img{% endif %}" tabindex="-1"
+    {% with img_main=product.primary_images.0 %}
+    <a href="{% url 'catalog:pdp' slug=product.slug %}" class="jm-product-card__img-link ratio ratio-1x1" tabindex="-1"
       aria-hidden="true">
       {% if img_main and img_main.image %}
       <img src="{{ img_main.image.url }}" alt="{{ img_main.alt_text|default:product.name }}"
-        class="object-fit-contain jm-product-card__img-main" width="400" height="400" loading="lazy"
+        class="object-fit-contain jm-product-card__slide is-shown" width="400" height="400" loading="lazy"
         onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';this.classList.add('product-card-img--placeholder');">
-      {% if img_hover and img_hover.image %}
-      <img src="{{ img_hover.image.url }}" alt="{{ img_hover.alt_text|default:product.name }}"
-        class="object-fit-contain jm-product-card__img-hover" width="400" height="400" loading="lazy">
+      {# Extra images only download on first hover — see initProductCardSlideshow in main.js #}
+      {% for extra in product.primary_images|slice:"1:" %}
+      {% if extra.image %}
+      <img data-src="{{ extra.image.url }}" alt=""
+        class="object-fit-contain jm-product-card__slide" width="400" height="400">
       {% endif %}
+      {% endfor %}
       {% else %}
       <img src="{% static 'img/product-placeholder.svg' %}" alt="{{ product.name }}"
         class="object-fit-contain product-card-img--placeholder" width="400" height="400" loading="lazy">

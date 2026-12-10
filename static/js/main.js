@@ -362,6 +362,18 @@ document.body.addEventListener('htmx:afterSwap', function (event) {
         this.classList.add('active', 'is-active');
       });
     });
+    // Arrows drive the thumbnails, so the active state and fullscreen modal stay in sync.
+    document.querySelectorAll('[data-jm-gallery-step]').forEach(function (arrow) {
+      if (arrow.dataset.boundStep) return;
+      arrow.dataset.boundStep = '1';
+      arrow.addEventListener('click', function () {
+        var thumbs = Array.prototype.slice.call(document.querySelectorAll('.thumb-btn'));
+        if (!thumbs.length) return;
+        var current = thumbs.indexOf(document.querySelector('.thumb-btn.is-active'));
+        var step = Number(arrow.dataset.jmGalleryStep);
+        thumbs[(current + step + thumbs.length) % thumbs.length].click();
+      });
+    });
   }
 
   function applyDocumentLocale(detail) {
@@ -1845,6 +1857,59 @@ document.body.addEventListener('htmx:afterSwap', function (event) {
     step();
   }
 
+  // Delegated, so cards swapped in by HTMX (PLP filtering/paging) work without re-binding.
+  function initProductCardSlideshow() {
+    var canHover = window.matchMedia('(hover: hover) and (min-width: 992px)');
+    var FIRST_DELAY = 500;
+    var SLIDE_DELAY = 2200;
+    var activeCard = null;
+    var timer = null;
+
+    function show(slides, next) {
+      slides.forEach(function (img) { img.classList.toggle('is-shown', img === next); });
+    }
+
+    function stop() {
+      if (!activeCard) return;
+      window.clearTimeout(timer);
+      var slides = activeCard.querySelectorAll('.jm-product-card__slide');
+      show(slides, slides[0]);
+      activeCard = null;
+    }
+
+    function advance() {
+      if (!activeCard.isConnected) return stop();
+      var slides = Array.prototype.slice.call(activeCard.querySelectorAll('.jm-product-card__slide'));
+      var current = slides.indexOf(activeCard.querySelector('.jm-product-card__slide.is-shown'));
+      var next = slides[(current + 1) % slides.length];
+      // Hold the current image until the next one has downloaded, so the card never blanks.
+      if (next.complete) show(slides, next);
+      timer = window.setTimeout(advance, SLIDE_DELAY);
+    }
+
+    function start(card) {
+      stop();
+      var slides = card.querySelectorAll('.jm-product-card__slide');
+      if (slides.length < 2) return;
+      slides.forEach(function (img) {
+        if (!img.dataset.src) return;
+        img.onerror = function () { img.remove(); };
+        img.src = img.dataset.src;
+        delete img.dataset.src;
+      });
+      activeCard = card;
+      timer = window.setTimeout(advance, FIRST_DELAY);
+    }
+
+    document.addEventListener('mouseover', function (event) {
+      var card = event.target.closest('.jm-product-card');
+      if (card && card !== activeCard && canHover.matches) start(card);
+    });
+    document.addEventListener('mouseout', function (event) {
+      if (activeCard && !activeCard.contains(event.relatedTarget)) stop();
+    });
+  }
+
   function initAnnouncementRotator() {
     var wrap = document.querySelector('[data-jm-announce]');
     if (!wrap || wrap.dataset.jmAnnounceReady === '1') return;
@@ -2055,6 +2120,7 @@ document.body.addEventListener('htmx:afterSwap', function (event) {
     syncHeaderStickyOffset();
     initHeaderScrollHide();
     initAnnouncementRotator();
+    initProductCardSlideshow();
     initSearchTypewriter();
     initTrustAutoSlide(document);
     initNavDropdowns();

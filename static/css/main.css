@@ -1363,8 +1363,55 @@ body.mobile-search-open {
   transition: transform 0.35s ease;
 }
 
-.zoom-container:hover .zoom-image {
+/* Viewport, not .zoom-container: hovering a gallery arrow must not drop the zoom */
+.jm-pdp-gallery__viewport:hover .zoom-image {
   transform: scale(1.04);
+}
+
+.jm-pdp-gallery__viewport {
+  position: relative;
+}
+
+.jm-pdp-gallery__nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--jm-border-light, #EEEEEE);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #222;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transform: translateY(-50%);
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.jm-pdp-gallery__nav:hover,
+.jm-pdp-gallery__nav:focus-visible {
+  border-color: var(--jm-accent);
+  color: var(--jm-accent);
+}
+
+.jm-pdp-gallery__nav--prev {
+  inset-inline-start: 12px;
+}
+
+.jm-pdp-gallery__nav--next {
+  inset-inline-end: 12px;
+}
+
+.jm-pdp-gallery__nav svg {
+  width: 20px;
+  height: 20px;
+}
+
+[dir="rtl"] .jm-pdp-gallery__nav svg {
+  transform: scaleX(-1);
 }
 
 .jm-pdp-buybox__meta,
@@ -6495,36 +6542,26 @@ body.jm-pdp-sticky-open .jm-wa-float {
   transition: transform 0.3s ease, opacity 0.3s ease;
 }
 
-/* Product Card Hover Image Swap */
+/* Product Card Hover Slideshow (driven by initProductCardSlideshow in main.js) */
 .jm-product-card__img-link {
   position: relative;
   display: block;
   overflow: hidden;
 }
 
-.jm-product-card__img-main,
-.jm-product-card__img-hover {
+/* .jm-product-card__media prefix: must outrank the `.jm-product-card__media img` transition */
+.jm-product-card__media .jm-product-card__slide {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  transition: opacity 0.4s ease-in-out;
-}
-
-.jm-product-card__img-hover {
   opacity: 0;
+  transition: opacity 0.9s ease-in-out, transform 0.35s ease;
 }
 
-@media (min-width: 992px) {
-  .jm-product-card:hover .jm-product-card__img-hover {
-    opacity: 1;
-  }
-
-  .jm-product-card:hover .jm-product-card__img-link.has-hover-img .jm-product-card__img-main,
-  .jm-product-card:hover .jm-product-card__img-link:has(.jm-product-card__img-hover) .jm-product-card__img-main {
-    opacity: 0;
-  }
+.jm-product-card__media .jm-product-card__slide.is-shown {
+  opacity: 1;
 }
 
 /* Mobile Bottom Sheet Modal */
