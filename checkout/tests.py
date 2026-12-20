@@ -414,6 +414,32 @@ class StripeGatewayFailureTests(TestCase):
         #must survive intact and retriable.
 
 
+    @patch("payments.adapters.concrete._get_stripe_credentials", return_value=("pk_test", "sk_test"))
+    @patch("stripe.checkout.Session.create")
+    def test_total_below_stripe_minimum_gets_clear_message_and_no_order(self, mock_create, mock_creds):
+        """Stripe rejects card charges under AED 2.00 — say so up front, create no order."""
+        Product.objects.filter(pk=self.product.pk).update(base_price="1.00", mrp="1.00")
+        phone = "9876543241"
+        self._verify_phone(phone)
+
+        response = self.client.post(
+            reverse("checkout:place-order"),
+            data={
+                "guest_name": "Stripe Failure Test",
+                "guest_email": "stripe-failure-test@example.com",
+                "guest_phone": phone,
+                "address_id": str(self.address.pk),
+                "gateway_key": "stripe",
+                "idempotency_key": "stripe-min-order-1",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "at least AED 2.00")
+        self.assertEqual(Order.objects.count(), 0)
+        mock_create.assert_not_called()
+
+
 class CheckoutWhatsAppVerificationTests(TestCase):
     """
     The checkout contact number is now gated behind a WhatsApp OTP: an order
@@ -591,6 +617,10 @@ class CheckoutEmailOptionalTests(TestCase):
         )
 
     def test_guest_with_no_email_can_place_order(self) -> None:
+        from core.models import State
+
+        #checkout validates the Emirate against the active State list
+        emirate = State.objects.filter(is_active=True).values_list("name", flat=True).first() or "Guest State"
         phone = "9876543230"
         self._verify_phone(phone)
 
@@ -603,7 +633,7 @@ class CheckoutEmailOptionalTests(TestCase):
                 "address_id": "",
                 "guest_address_line1": "456 Guest Lane",
                 "guest_city": "Guest City",
-                "guest_state": "Guest State",
+                "guest_state": emirate,
                 "guest_pincode": "654321",
                 "gateway_key": "cod",
                 "idempotency_key": "no-email-order-1",
@@ -620,3 +650,42 @@ class CheckoutEmailOptionalTests(TestCase):
         self.assertTrue(profile.phone_verified)
         self.assertFalse(profile.notify_via_email)
         self.assertTrue(profile.user.email.endswith("@phone.samruddhi.local"))
+
+
+class StripeCheckoutGuardTests(TestCase):
+    """Deterministic Stripe rejections are handled before they can fail a payment."""
+
+    def setUp(self) -> None:
+        self.currency, _ = Currency.objects.get_or_create(
+            code="AED",
+            defaults={"symbol": "AED", "exchange_rate_to_base": "1.00000000", "is_default": True},
+        )
+
+    def _order_with(self, *, user_email, snapshot_email=""):
+        from types import SimpleNamespace
+
+        profile = SimpleNamespace(user=SimpleNamespace(email=user_email)) if user_email is not None else None
+        return SimpleNamespace(customer_profile=profile, delivery_address_snapshot={"email": snapshot_email})
+
+    def test_real_email_is_passed_to_stripe(self):
+        from checkout.views import _order_contact_email
+
+        self.assertEqual(_order_contact_email(self._order_with(user_email="a@b.com")), "a@b.com")
+
+    def test_phone_only_placeholder_email_is_never_sent_to_stripe(self):
+        from checkout.views import _order_contact_email
+
+        order = self._order_with(user_email="971500000000@phone.samruddhi.local")
+        self.assertEqual(_order_contact_email(order), "")
+
+    def test_malformed_email_is_dropped_instead_of_failing_the_payment(self):
+        from checkout.views import _order_contact_email
+
+        self.assertEqual(_order_contact_email(self._order_with(user_email="not-an-email")), "")
+        self.assertEqual(_order_contact_email(self._order_with(user_email=None, snapshot_email="x@")), "")
+
+    def test_guest_email_from_snapshot_is_used_when_profile_has_none(self):
+        from checkout.views import _order_contact_email
+
+        order = self._order_with(user_email="", snapshot_email="guest@example.com")
+        self.assertEqual(_order_contact_email(order), "guest@example.com")

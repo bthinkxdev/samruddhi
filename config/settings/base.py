@@ -170,6 +170,11 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": 3600.0,
     },
 
+    "recover-paid-stripe-orders-every-10-minutes": {
+        "task": "payments.tasks.recover_stripe_orders",
+        "schedule": 600.0,
+    },
+
     "refresh-sitemap-daily": {
         "task": "core.tasks.refresh_sitemap_cache",
         "schedule": crontab(hour=0, minute=45),

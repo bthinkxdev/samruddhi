@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -27,6 +28,9 @@ from payments.registry import PAYMENT_GATEWAYS
 from payments.services import process_payment
 
 logger = logging.getLogger(__name__)
+
+#Stripe refuses a card Checkout Session below this amount in AED (min. charge)
+STRIPE_MIN_CHARGE = Decimal("2.00")
 
 
 def _get_checkout_cart(request: HttpRequest, create: bool = False):
@@ -128,12 +132,29 @@ def _assert_order_access(request: HttpRequest, order) -> None:
 
 
 def _order_contact_email(order) -> str:
-    """Best-effort customer email for an order, same precedence razorpay_pay_view used."""
+    """
+    Customer email to prefill on Stripe Checkout, or "" when there is no usable one.
+
+    Stripe answers 400 to a malformed ``customer_email`` and would show the
+    synthetic phone-only placeholder as if it were a real inbox, so anything
+    that is not a genuine, valid address is dropped (the customer then types
+    their own on Stripe's page — a payment must never fail over a prefill).
+    """
+    from accounts.services import is_placeholder_email
+
+    email = ""
     if order.customer_profile and order.customer_profile.user:
-        return order.customer_profile.user.email or ""
-    if order.delivery_address_snapshot:
-        return order.delivery_address_snapshot.get("email", "")
-    return ""
+        email = order.customer_profile.user.email or ""
+    if not email and order.delivery_address_snapshot:
+        email = order.delivery_address_snapshot.get("email", "") or ""
+    email = email.strip()
+    if not email or is_placeholder_email(email):
+        return ""
+    try:
+        validate_email(email)
+    except ValidationError:
+        return ""
+    return email
 
 
 def _checkout_contact_prefill(request: HttpRequest, session) -> dict[str, str]:
@@ -581,6 +602,22 @@ def checkout_place_order_view(request: HttpRequest) -> HttpResponse:
         )
         response["HX-Trigger"] = "stockChanged"
         return response
+
+    if gateway_key == "stripe" and summary.grand_total < STRIPE_MIN_CHARGE:
+        from django.utils.translation import gettext as _
+        return render(
+            request,
+            "checkout/partials/errors.html",
+            {
+                "errors": {
+                    "__all__": [
+                        _("Online payment needs an order total of at least %(amount)s. Please choose Cash on Delivery.")
+                        % {"amount": f"AED {STRIPE_MIN_CHARGE}"}
+                    ]
+                }
+            },
+            status=200,
+        )
 
     try:
         from catalog.exceptions import InsufficientStockError

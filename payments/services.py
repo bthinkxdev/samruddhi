@@ -133,6 +133,11 @@ def process_payment(
         metadata=metadata,
     )
 
+    #one Stripe idempotency key per attempt: Stripe replays the stored result
+    #of a key for 24h, so a reused key would replay an earlier failed attempt
+    #(or reject changed params) on a customer's retry for the same order.
+    metadata["attempt"] = payment_tx.pk
+
     intent = adapter.create_payment_intent(
         amount=order.total_amount,
         currency=order.currency.code,

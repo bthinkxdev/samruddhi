@@ -658,3 +658,65 @@ class StripeCheckoutSessionParamsTests(TestCase):
         self.assertEqual(kwargs["line_items"][0]["price_data"]["unit_amount"], 14900)
         self.assertEqual(result.intent_id, "cs_test_1")
         self.assertEqual(result.metadata["checkout_url"], "https://checkout.stripe.com/c/pay/cs_test_1")
+
+
+class StripeRetryAndRecoveryTests(TestCase):
+    """A customer's retry must never be poisoned by an earlier attempt."""
+
+    def setUp(self) -> None:
+        self.currency, _ = Currency.objects.get_or_create(
+            code="AED",
+            defaults={"symbol": "AED", "exchange_rate_to_base": "1.00000000", "is_default": True},
+        )
+        self.profile = register_customer_email(
+            email="retry-test@example.com", password="testpass12345", name="Retry Test"
+        )
+        collection = Collection.objects.create(name="Retry Collection", slug="retry-collection")
+        product = Product.objects.create(
+            name="Retry Yarn", slug="retry-yarn", sku="SKU-RETRY-1",
+            base_price="500.00", mrp="500.00", purchase_price="300.00", stock_quantity=100,
+        )
+        product.collections.add(collection)
+        cart = Cart.objects.create(customer_profile=self.profile, currency=self.currency)
+        CartItem.objects.create(cart=cart, product=product, quantity=1, unit_price_at_add=product.base_price)
+        session = create_checkout_session(cart=cart, customer_profile=self.profile)
+        self.order = place_order(
+            checkout_session_id=session.pk,
+            idempotency_key="retry-test-order-1",
+            gateway_key="stripe",
+            customer_profile=self.profile,
+        )
+
+    @patch("payments.adapters.concrete._get_stripe_credentials", return_value=("pk_test", "sk_test"))
+    @patch("stripe.checkout.Session.create")
+    def test_each_payment_attempt_uses_its_own_stripe_idempotency_key(self, mock_create, _creds):
+        from payments.services import process_payment
+
+        counter = iter(range(1, 10))
+        mock_create.side_effect = lambda **kw: stripe.checkout.Session.construct_from(
+            {"id": f"cs_test_{next(counter)}", "url": "https://checkout.stripe.com/c/pay/x"}, "sk_test"
+        )
+
+        process_payment(order=self.order, gateway_key="stripe", payment_data={})
+        process_payment(order=self.order, gateway_key="stripe", payment_data={})
+
+        keys = [call.kwargs["idempotency_key"] for call in mock_create.call_args_list]
+        self.assertEqual(len(keys), 2)
+        self.assertNotEqual(keys[0], keys[1])
+
+    def test_stripe_client_is_bounded_inside_gunicorn_timeout(self):
+        self.assertLessEqual(stripe.default_http_client._timeout, 20)
+        self.assertLessEqual(stripe.max_network_retries, 1)
+
+    @patch("django.core.management.call_command")
+    def test_scheduled_task_runs_the_recovery_command(self, mock_call):
+        from payments.tasks import recover_stripe_orders_task
+
+        recover_stripe_orders_task()
+        mock_call.assert_called_once_with("recover_stripe_orders")
+
+    def test_recovery_is_on_the_beat_schedule(self):
+        from django.conf import settings
+
+        tasks = {entry["task"] for entry in settings.CELERY_BEAT_SCHEDULE.values()}
+        self.assertIn("payments.tasks.recover_stripe_orders", tasks)
