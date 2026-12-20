@@ -50,7 +50,7 @@ class Command(BaseCommand):
             old_payment_status = tx.status
 
             try:
-                session = stripe.checkout.Session.retrieve(session_id, api_key=secret_key)
+                session = stripe.checkout.Session.retrieve(session_id, api_key=secret_key).to_dict()
             except Exception as exc:
                 self.stdout.write(self.style.WARNING(f"Could not retrieve session {session_id}: {exc}"))
                 continue

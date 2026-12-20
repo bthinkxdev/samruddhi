@@ -724,7 +724,7 @@ def stripe_pay_view(request: HttpRequest, order_id: int) -> HttpResponse:
         return redirect("checkout:checkout")
 
     try:
-        session = stripe.checkout.Session.retrieve(payment_tx.external_intent_id, api_key=secret_key)
+        session = stripe.checkout.Session.retrieve(payment_tx.external_intent_id, api_key=secret_key).to_dict()
     except Exception:
         logger.exception("Failed to retrieve Stripe Checkout Session for order_id=%s", order.pk)
         return redirect("checkout:checkout")
@@ -794,7 +794,7 @@ def stripe_return_view(request: HttpRequest) -> HttpResponse:
         return redirect("checkout:checkout")
 
     try:
-        session = stripe.checkout.Session.retrieve(session_id, api_key=secret_key)
+        session = stripe.checkout.Session.retrieve(session_id, api_key=secret_key).to_dict()
     except Exception:
         logger.exception("Failed to retrieve Stripe Checkout Session on return: session_id=%s", session_id)
         #can't verify yet — webhook may still confirm it; show processing, not failure.

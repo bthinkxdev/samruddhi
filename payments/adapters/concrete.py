@@ -215,7 +215,11 @@ class StripeAdapter(PaymentGatewayAdapter):
         session = stripe.checkout.Session.create(
             api_key=secret_key,
             mode="payment",
-            payment_method_types=["card"],
+            #Stripe removed ``payment_method_types`` from Checkout Session
+            #creation (API change of 2026-09-30) — it now answers 400. The
+            #replacement that keeps this session card-only (Apple Pay / Google
+            #Pay ride on the card method) is ``allowed_payment_method_types``.
+            allowed_payment_method_types=["card"],
             line_items=[
                 {
                     "price_data": {
@@ -234,11 +238,17 @@ class StripeAdapter(PaymentGatewayAdapter):
             payment_intent_data={"metadata": {"order_id": order_id, "order_number": order_number}},
             idempotency_key=f"checkout_{order_id}_{metadata.get('attempt', 1)}",
         )
+        #stripe>=15 objects are not dicts (``.get`` raises AttributeError)
+        session_data = session.to_dict()
         return PaymentIntentResult(
             intent_id=session.id,
-            client_secret=session.get("client_secret") or "",
+            client_secret=session_data.get("client_secret") or "",
             requires_webhook=True,
-            metadata={"order_id": order_id, "order_number": order_number, "checkout_url": session.get("url") or ""},
+            metadata={
+                "order_id": order_id,
+                "order_number": order_number,
+                "checkout_url": session_data.get("url") or "",
+            },
         )
 
     def verify_webhook(self, *, payload: bytes, signature: str) -> dict[str, Any]:

@@ -25,6 +25,7 @@ import time
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+import stripe
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -631,3 +632,29 @@ class StripeRefundTests(TestCase):
         ):
             result = self.adapter.refund(transaction_id="pi_5", amount=Decimal("500.00"))
         self.assertFalse(result.success)
+
+
+class StripeCheckoutSessionParamsTests(TestCase):
+    """The Checkout Session request must only use parameters Stripe still accepts."""
+
+    @patch("payments.adapters.concrete._get_stripe_credentials", return_value=("pk_test", "sk_test"))
+    @patch("stripe.checkout.Session.create")
+    def test_session_is_card_only_without_removed_payment_method_types(self, mock_create, _creds):
+        #a real Stripe object (not a dict), exactly what the SDK returns
+        mock_create.return_value = stripe.checkout.Session.construct_from(
+            {"id": "cs_test_1", "url": "https://checkout.stripe.com/c/pay/cs_test_1"}, "sk_test"
+        )
+
+        result = StripeAdapter().create_payment_intent(
+            amount=Decimal("149.00"),
+            currency="AED",
+            metadata={"order_id": 1, "order_number": "SC-1", "success_url": "https://x/ok", "cancel_url": "https://x/no"},
+        )
+
+        kwargs = mock_create.call_args.kwargs
+        # Stripe answers 400 to ``payment_method_types`` since 2026-09-30.
+        self.assertNotIn("payment_method_types", kwargs)
+        self.assertEqual(kwargs["allowed_payment_method_types"], ["card"])
+        self.assertEqual(kwargs["line_items"][0]["price_data"]["unit_amount"], 14900)
+        self.assertEqual(result.intent_id, "cs_test_1")
+        self.assertEqual(result.metadata["checkout_url"], "https://checkout.stripe.com/c/pay/cs_test_1")

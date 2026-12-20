@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import stripe
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -75,11 +76,11 @@ class StripeReturnViewTests(TestCase):
     @patch("payments.adapters.concrete._get_stripe_credentials", return_value=("pk_test", "sk_test"))
     @patch("stripe.checkout.Session.retrieve")
     def test_paid_session_confirms_order(self, mock_retrieve, mock_creds):
-        mock_retrieve.return_value = {
+        mock_retrieve.return_value = stripe.checkout.Session.construct_from({
             "payment_status": "paid",
             "payment_intent": "pi_real",
             "status": "complete",
-        }
+        }, "sk_test")
 
         response = self.client.get(self.return_url, {"session_id": "cs_test_1"})
 
@@ -97,11 +98,11 @@ class StripeReturnViewTests(TestCase):
     @patch("payments.adapters.concrete._get_stripe_credentials", return_value=("pk_test", "sk_test"))
     @patch("stripe.checkout.Session.retrieve")
     def test_expired_unpaid_session_marks_payment_failed(self, mock_retrieve, mock_creds):
-        mock_retrieve.return_value = {
+        mock_retrieve.return_value = stripe.checkout.Session.construct_from({
             "payment_status": "unpaid",
             "payment_intent": "",
             "status": "expired",
-        }
+        }, "sk_test")
 
         response = self.client.get(self.return_url, {"session_id": "cs_test_1"})
 
@@ -118,11 +119,11 @@ class StripeReturnViewTests(TestCase):
         """An async payment method awaiting confirmation isn't a failure yet —
         the webhook (async_payment_succeeded/failed) is what actually
         converges it; the return page just shows processing in the meantime."""
-        mock_retrieve.return_value = {
+        mock_retrieve.return_value = stripe.checkout.Session.construct_from({
             "payment_status": "unpaid",
             "payment_intent": "pi_pending",
             "status": "open",
-        }
+        }, "sk_test")
 
         response = self.client.get(self.return_url, {"session_id": "cs_test_1"})
 
