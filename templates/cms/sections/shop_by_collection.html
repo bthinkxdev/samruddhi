@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n static %}
 <section class="jm-section jm-collections" id="jm-collections">
   <div class="container">
     {% if section_context.title %}
@@ -24,5 +24,10 @@
         <span class="jm-collection-chip__label">{% trans "View All Products" %}</span>
       </a>
     </div>
+    <a href="{% url 'catalog:plp' %}" class="jm-collection-poster">
+      <img src="{% static 'img/christmas_collection_banner.jpg' %}"
+           alt="{% trans 'Samruddhi Christmas Collection: exclusive combo offer on a necklace, earrings and bangle set at a special festive price' %}"
+           width="864" height="1152" loading="lazy" decoding="async">
+    </a>
   </div>
 </section>
