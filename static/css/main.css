@@ -7317,19 +7317,3 @@ html.jm-header-is-hidden {
     grid-template-columns: 1fr;
   }
 }
-
-/* Christmas collection poster, shown right under the collection chips on the homepage */
-.jm-collection-poster {
-  display: block;
-  max-width: 520px;
-  margin: 1.25rem auto 0;
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-}
-
-.jm-collection-poster img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
